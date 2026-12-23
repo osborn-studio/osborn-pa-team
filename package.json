@@ -10,7 +10,9 @@
   "type": "module",
   "private": true,
   "workspaces": [
+    "packages/*",
     "apps/server",
+    "apps/cli",
     "apps/web"
   ],
   "engines": {

@@ -1,0 +1,17 @@
+{
+  "name": "@ospa/cli",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "ospa": "dist/ospa.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/ospa.mjs"
+  },
+  "dependencies": {
+    "@ospa/contract": "*"
+  }
+}

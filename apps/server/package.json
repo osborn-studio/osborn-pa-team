@@ -4,7 +4,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist/main.js && mkdir -p dist/migrations && cp migrations/*.sql dist/migrations/",
+    "build": "node build.mjs",
     "dev": "tsx watch src/main.ts"
   },
   "type": "module",
@@ -13,6 +13,8 @@
     "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
     "@larksuiteoapi/node-sdk": "^1.78.0",
+    "@ospa/contract": "*",
+    "@ospa/rules": "*",
     "fastify": "^5.12.10",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
