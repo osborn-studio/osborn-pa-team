@@ -1,10 +1,10 @@
-# 在服务器部署日历验证页
+# 在服务器部署团队应用
 
-使用 Linux amd64、Docker 和 Compose 2.30 以上版本（应用配置用原始格式读取）。以下命令在服务器的 Bash 中执行。先把对应提交的 deploy 目录放到家目录下的 ~/deploy。确认主分支的检查和镜像发布都已成功。
+使用 Linux amd64、Docker 和 Compose 2.30 以上版本（应用配置用原始格式读取）。以下命令在服务器的 Bash 中执行。先把对应提交的 deploy 目录放到 ~/deploy。已有部署先运行 `install -m 700 ~/deploy/deploy.sh ~/osborn-pa/deploy.sh`。
 
 ## 首次启动
 
-用有镜像读取权限的 GitHub 用户登录，密码提示处输入有 read:packages 权限的令牌。填入完整的 40 位提交号。
+确认主分支的检查和镜像发布已成功。用有镜像读取权限的 GitHub 用户登录，密码提示处输入有 read:packages 权限的令牌。填入完整的 40 位提交号。
 
 ```bash
 set -euo pipefail
@@ -12,8 +12,8 @@ umask 077
 mkdir -p ~/osborn-pa
 cd ~/osborn-pa
 test ! -e app.env && test ! -e db.env || exit 1
-cp ~/deploy/{compose.yml,serve.json,set-secret.sh} .
-chmod 700 set-secret.sh
+cp ~/deploy/{compose.yml,serve.json,set-secret.sh,deploy.sh} .
+chmod 700 set-secret.sh deploy.sh
 read -rp 'GitHub 用户名：' account
 docker login ghcr.io -u "$account"
 read -rp '提交号：' sha
@@ -37,55 +37,50 @@ docker compose --env-file ./compose.env logs -f tailscale
 
 在 Tailscale 后台启用 MagicDNS 和 HTTPS 证书。从设备列表复制 osborn-pa 的完整域名。只共享这个节点，在访问规则中只允许受邀用户访问该节点的 TCP 443，检查是否有更宽的授权。保持 Funnel 关闭。
 
-飞书工作台入口填 https://完整域名/，回调地址填 https://完整域名/auth/feishu/callback。多公司时入口加 ?org=公司标识。开通 offline_access 和 calendar:calendar:readonly 权限，用长连接订阅 calendar.calendar.event.changed_v4 并发布应用。
+以伴圆为例，飞书工作台入口填 `https://完整域名/?org=banyuan`，回调地址填 `https://完整域名/auth/feishu/callback`。开通 offline_access 和 calendar:calendar:readonly 权限，用长连接订阅 calendar.calendar.event.changed_v4 并发布应用。
 
-下面以 dingmeng 为例。PUBLIC_ORIGIN 填 https://完整域名，末尾不加斜杠。ORGS 填 dingmeng，多家公司用英文逗号分隔，每家各填四项，变量名中的标识用大写。所有值直接输入一行，不加引号。
+PUBLIC_ORIGIN 填 https://完整域名，末尾不加斜杠。ORGS 填 banyuan。所有值直接输入一行，不加引号。
 
 ```bash
 cd ~/osborn-pa
 ./set-secret.sh PUBLIC_ORIGIN
 ./set-secret.sh ORGS
-./set-secret.sh ORG_DINGMENG_NAME
-./set-secret.sh ORG_DINGMENG_APP_ID
-./set-secret.sh ORG_DINGMENG_APP_SECRET
-./set-secret.sh ORG_DINGMENG_TENANT_KEY
+./set-secret.sh ORG_BANYUAN_NAME
+./set-secret.sh ORG_BANYUAN_APP_ID
+./set-secret.sh ORG_BANYUAN_APP_SECRET
+./set-secret.sh ORG_BANYUAN_TENANT_KEY
 docker compose --env-file ./compose.env up -d
 docker compose --env-file ./compose.env ps
 docker compose --env-file ./compose.env exec tailscale tailscale serve status
 ```
 
-确认应用和数据库均为 healthy，转发目标为 http://app:3000。妥善加密备份 app.env 和 db.env，保留原有 TOKEN_KEY。改配置后再次执行启动命令。
+确认应用和数据库均为 healthy，转发目标为 http://app:3000。加密备份 app.env 和 db.env，保留原有 TOKEN_KEY。
 
-在已共享的电脑和手机上连接 Tailscale，从飞书打开入口，记录加载时间并核对姓名和公司。连接日历，开始订阅，修改日程并记录推送延迟。用未共享账号验证无法访问，再确认共享账号无法访问服务器其他端口。
+**每家公司第一个登录的人会成为负责人，请务必让公司所有者先登录。** 在已共享的设备上连接 Tailscale，从飞书打开入口，核对姓名、公司和日历推送。确认未共享账号无法访问，共享账号也不能访问服务器其他端口。
+
+已有部署要改为只服务伴圆，先填好上面四项 ORG_BANYUAN 配置，再运行 `./deploy.sh org banyuan`。启动失败会恢复原设置。若应用健康但未确认飞书连接，保留新设置，请核对密钥。
 
 ## 升级
 
-以下步骤适用于部署配置不变的版本。先检查新版本的数据库迁移是否兼容旧版。备份文件包含用户数据，请限制访问。
+部署配置不变时，先确认数据库迁移兼容旧版。把新提交的完整源码放到 `~/osborn-pa-build/<sha>/`，sha 为 40 位小写提交号。依次构建、演练、切换，上一步失败就停止。
 
 ```bash
 set -euo pipefail
-umask 077
 cd ~/osborn-pa
 read -rp '新提交号：' sha
-[[ $sha =~ ^[0-9a-f]{40}$ ]]
-docker compose --env-file ./compose.env exec -T db pg_dump -U ospa -Fc ospa > "ospa-$(date +%Y%m%d-%H%M%S).dump"
-cp compose.env compose.previous
-printf 'IMAGE_TAG=%s\n' "$sha" > compose.env
-docker compose --env-file ./compose.env pull app
-docker compose --env-file ./compose.env up -d
-docker compose --env-file ./compose.env ps
+./deploy.sh build "$sha"
+./deploy.sh rehearse "$sha"
+./deploy.sh switch "$sha"
 ```
 
-等待健康检查通过，再验证登录和日历推送。
+演练从备份恢复临时库，独立容器只连数据库内网，不用正式飞书凭据。备份含用户数据，只保留最新 10 份 `ospa-before-*.dump`。若重新构建了镜像，请重新演练。切换失败会自动回滚并复查健康状态。切换成功后验证登录和日历推送。
 
 ## 回滚
 
-确认数据库结构仍兼容上一个版本后执行。镜像回滚不会撤销迁移。若不兼容，先停止应用，另建数据库恢复升级前的备份并核对升级后的新增数据，再切换连接。保留数据库和 Tailscale 状态卷。
+切换成功后如需退回上一版，先确认数据库仍兼容。镜像回滚不会撤销迁移。若不兼容，先停止应用，另建数据库恢复备份并核对升级后的新增数据，再切换连接。保留数据库和 Tailscale 状态卷。
 
 ```bash
 set -euo pipefail
 cd ~/osborn-pa
-cp compose.previous compose.env
-docker compose --env-file ./compose.env up -d
-docker compose --env-file ./compose.env ps
+./deploy.sh switch "$(sed -n 's/^IMAGE_TAG=//p' compose.previous)"
 ```
