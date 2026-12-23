@@ -2,7 +2,7 @@ import { useContext, useState } from 'react'
 import { UserCode, type CliToken, type Member } from '@ospa/contract'
 import { useLoad, message, sessionAction } from './api'
 import { shanghai } from './dates'
-import { Empty, Load, managerNames, Notify, useMe, useWrite } from './ui'
+import { Empty, Load, managerNames, Notify, Segments, useMe, useWrite } from './ui'
 
 export function VisibilityGuide() {
   const me = useMe()
@@ -58,9 +58,36 @@ function Device({ token }: { token: CliToken }) {
   </div>
 }
 
+function CliSetup() {
+  const tokens = useLoad('GET /api/cli/tokens')
+  const [system, setSystem] = useState(() => /Windows/i.test(navigator.userAgent) ? 'Windows' : 'Mac 或 Linux')
+  const terminal = system === 'Windows' ? ' PowerShell' : '终端'
+  const url = location.origin + '/cli/ospa.mjs'
+  const install = system === 'Windows'
+    ? `curl.exe -fsSLo "$env:TEMP\\ospa.mjs" ${url}; if ($?) { node "$env:TEMP\\ospa.mjs" install }`
+    : `curl -fsSLo "\${TMPDIR:-/tmp}/ospa.mjs" --compressed ${url} && node "\${TMPDIR:-/tmp}/ospa.mjs" install`
+  return <section className="panel">
+    <h3>命令行和 AI 工具</h3>
+    <p>请先安装 <a href="https://nodejs.org/zh-cn/download">Node.js 22 或更高版本</a>，再确认你的电脑系统。</p>
+    <div role="group" aria-label="电脑系统">
+      <Segments options={['Mac 或 Linux', 'Windows']} value={system} onChange={setSystem} />
+    </div>
+    <p><strong>命令 1</strong>　打开{terminal}，复制下面的命令，粘贴后按回车安装 ospa。以后再次运行命令 1 就能更新。</p>
+    <pre style={{ whiteSpace: 'pre-wrap', userSelect: 'all' }}>{install}</pre>
+    <p><strong>命令 2</strong>　重新打开{terminal}，运行下面的命令。用浏览器打开显示的网址，核对确认码并确认登录。</p>
+    <pre style={{ userSelect: 'all' }}>ospa login</pre>
+    <p>安装时，Claude Code、Codex、Kimi Code、ZCode 等 AI 工具也会学会使用 ospa。登录后，你可以直接说「在 Osborn PA 团队版里看看我今天有什么安排」。</p>
+    <p>请允许 Codex 在运行 ospa 时联网。</p>
+    <p className="note">AI 工具读取的内容会发送给该工具的模型提供商。</p>
+    <h4>已登录的电脑</h4>
+    <Load state={tokens} />
+    {tokens.data?.items.length === 0 && <Empty>还没有登录的电脑。运行上面的命令开始登录。</Empty>}
+    {tokens.data?.items.map(token => <Device key={token.id} token={token} />)}
+  </section>
+}
+
 export function Settings() {
   const me = useMe()
-  const tokens = useLoad('GET /api/cli/tokens')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const notify = useContext(Notify)
@@ -101,15 +128,7 @@ export function Settings() {
         <section className="panel"><VisibilityGuide /></section>
         {me.role === 'manager' && <Members />}
       </div>
-      <section className="panel">
-        <h3>命令行登录</h3>
-        <p>用自己的身份，看到的和网页一样。请在电脑终端依次运行下面两条命令，然后在浏览器里确认登录。</p>
-        <pre>{`mkdir -p ~/.local/bin && curl -fsSLo ~/.local/bin/ospa --compressed ${location.origin}/cli/ospa.mjs && chmod +x ~/.local/bin/ospa
-ospa login`}</pre>
-        <Load state={tokens} />
-        {tokens.data?.items.length === 0 && <Empty>还没有登录的电脑。运行上面的命令开始登录。</Empty>}
-        {tokens.data?.items.map(token => <Device key={token.id} token={token} />)}
-      </section>
+      <CliSetup />
     </div>
   </>
 }

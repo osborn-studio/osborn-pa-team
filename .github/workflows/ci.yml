@@ -15,3 +15,35 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w apps/cli
+      - run: node apps/cli/dist/ospa.mjs install
+      - name: Check PowerShell launcher
+        shell: pwsh
+        run: |
+          $env:Path = (Get-ItemPropertyValue HKCU:\Environment Path) + ';' + $env:Path
+          ospa --help
+      - name: Check Git Bash launcher
+        shell: bash
+        run: |
+          user_path=$(pwsh -NoProfile -Command 'Get-ItemPropertyValue HKCU:\Environment Path' | tr -d '\r')
+          PATH="$(cygpath -up "$user_path"):$PATH"
+          ospa --help
+      - name: Check user Path after reinstall
+        run: |
+          node apps/cli/dist/ospa.mjs install
+          $paths = (Get-ItemPropertyValue HKCU:\Environment Path) -split ';'
+          if (@($paths -eq "$env:USERPROFILE\.local\bin").Count -ne 1) { throw 'Expected one ospa directory in Path' }
+      - name: Check Skill
+        run: |
+          if (!(Test-Path "$env:USERPROFILE\.agents\skills\osborn-pa-team\SKILL.md" -PathType Leaf)) { throw 'Missing Skill' }

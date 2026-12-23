@@ -88,7 +88,7 @@ export async function fake(reply: (call: Call) => Reply = () => { throw new Erro
     if (failures.length) throw failures[0]
   })
   async function run(args: string[], overrides: NodeJS.ProcessEnv = {}) {
-    const env = { HOME: home, TZ: 'America/Los_Angeles', OSPA_SERVER: origin, OSPA_TOKEN: token,
+    const env = { HOME: home, USERPROFILE: home, TZ: 'America/Los_Angeles', OSPA_SERVER: origin, OSPA_TOKEN: token,
       OSPA_PERSONAL_TOKEN: personal, ...overrides }
     const preload = addr ? [] : ['--import', new URL('./pipe.ts', import.meta.url).href]
     if (!addr && !process.features.typescript) preload.unshift('--experimental-strip-types', '--disable-warning=ExperimentalWarning')

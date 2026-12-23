@@ -1,7 +1,8 @@
 import { endpoints, Uuid, type ApiError, type Block, type BlockList, type GoalDetail, type Member, type MemberList } from '@ospa/contract'
-import { Client, invalid } from './api.js'
+import { Client, hasLogin, invalid } from './api.js'
 import type { Args } from './args.js'
 import { addDays, CliError, instant, today, usage, week } from './common.js'
+import { install } from './install.js'
 import { importPersonal } from './personal.js'
 
 function match(members: Member[], name: string) {
@@ -147,6 +148,7 @@ async function revise(api: Client, args: Args, data: Record<string, unknown>, lo
 
 export async function run(args: Args, log: (line: string) => void, protect: (secret: string) => void) {
   const { command, fields, id } = args
+  if (command === 'install') return install(hasLogin())
   const api = new Client(fields.server)
   switch (command) {
     case 'login': return api.login(log)

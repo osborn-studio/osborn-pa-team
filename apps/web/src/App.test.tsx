@@ -231,12 +231,30 @@ it('成员在同事页面和设置中没有管理入口', async () => {
   await screen.findByRole('heading', { name: other.name })
   expect(screen.queryByText('指派任务')).toBeNull()
   await click('设置')
-  await screen.findByText('命令行登录')
+  await screen.findByRole('heading', { name: '命令行和 AI 工具' })
   expect(screen.queryByText('成员管理')).toBeNull()
   expect(fetcher.mock.calls.some(([path]) => path === '/api/members')).toBe(false)
-  expect(screen.getByText(/curl -fsSLo/).textContent).toBe(
-    'mkdir -p ~/.local/bin && curl -fsSLo ~/.local/bin/ospa --compressed ' +
-    location.origin + '/cli/ospa.mjs && chmod +x ~/.local/bin/ospa\nospa login')
+})
+
+it.each([
+  ['Macintosh', 'Mac 或 Linux', 'Windows'],
+  ['Windows NT 10.0', 'Windows', 'Mac 或 Linux'],
+] as const)('设置页根据 %s 预选安装命令，也能切换系统', async (agent, initial, next) => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent)
+  fake({}, '#settings')
+  render(<App />)
+  const url = location.origin + '/cli/ospa.mjs'
+  const commands = {
+    'Mac 或 Linux': 'curl -fsSLo "${TMPDIR:-/tmp}/ospa.mjs" --compressed ' + url + ' && node "${TMPDIR:-/tmp}/ospa.mjs" install',
+    Windows: 'curl.exe -fsSLo "$env:TEMP\\ospa.mjs" ' + url + '; if ($?) { node "$env:TEMP\\ospa.mjs" install }',
+  }
+  await screen.findByRole('button', { name: initial, pressed: true })
+  expect(screen.getByText(/^curl/).textContent).toBe(commands[initial])
+  expect(screen.getByRole('link', { name: /Node.js 22/ }).getAttribute('href')).toBe('https://nodejs.org/zh-cn/download')
+  await click(next)
+  expect(screen.getByRole('button', { name: next, pressed: true })).toBeTruthy()
+  expect(screen.getByText(/^curl/).textContent).toBe(commands[next])
+  expect(screen.getByText('ospa login')).toBeTruthy()
 })
 
 it.each(['允许', '拒绝'])('命令行确认码和设备名称核对后可%s登录', async label => {

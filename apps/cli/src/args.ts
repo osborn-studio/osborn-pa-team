@@ -9,7 +9,7 @@ const task = work + ' goal assignee'
 const project = 'title outcome owner members lifecycle attention visibility due importance urgency importance-reason urgency-reason next next-review review-cadence-days pinned-quadrant pinned-tier pin-reason stakeholders'
 const filters = page + ' status user project kr key-result q'
 const flags: Record<string, string> = {
-  login: 'server', logout: '', whoami: '', members: page, search: page,
+  install: '', login: 'server', logout: '', whoami: '', members: page, search: page,
   today: 'date user', cal: page + ' week date user', team: 'week from to period',
   'goal list': filters + ' owner bucket',
   'goal add': goal, 'goal show': '', 'goal edit': goal + ' status force',
@@ -38,6 +38,7 @@ for (const key of ['force', 'json', 'dry-run', 'week', 'help']) options[key] = {
 options.help!.short = 'h'
 
 const help = `用法  ospa <命令> [选项] [--json]
+  install  安装或更新 ospa，并给本机的 AI 工具装上使用说明
   login [--server URL] | logout | whoami | members | search 关键词
   today [--user 姓名] | cal [--week | --date 日期] [--user 姓名]
   goal list | add 标题 | show 编号 | edit 编号 | done 编号 | reopen 编号 | rm 编号

@@ -22,6 +22,14 @@ function config(): { server?: string, token?: string } {
   throw new CliError('无法读取配置，请检查 ~/.config/ospa/config.json')
 }
 
+export function hasLogin() {
+  try {
+    return !!(process.env.OSPA_TOKEN || config().token)
+  } catch {
+    return false
+  }
+}
+
 function save(server: string, token: string) {
   const temp = join(dir, randomUUID())
   try {
