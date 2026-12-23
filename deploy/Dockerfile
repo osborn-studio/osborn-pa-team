@@ -1,8 +1,9 @@
 FROM public.ecr.aws/docker/library/node:22 AS base
 WORKDIR /app
-COPY --chmod=0644 package.json package-lock.json ./
-COPY --chmod=0644 apps/server/package.json apps/server/
-COPY --chmod=0644 apps/web/package.json apps/web/
+# BuildKit also applies this mode to new parent directories, which node must traverse.
+COPY --chmod=0755 package.json package-lock.json ./
+COPY --chmod=0755 apps/server/package.json apps/server/
+COPY --chmod=0755 apps/web/package.json apps/web/
 
 FROM base AS build
 RUN npm ci --ignore-scripts
