@@ -1,6 +1,6 @@
 # 个人版迁到 osbornpa
 
-> 状态（2026-12-23）：**未部署。** 个人版放在哪里还没决定，见 `docs/design/2026-12-23-personal-edition-decision.md`。目前只做过离线检查，没有在 Docker 里运行过，也没有恢复过真实数据。
+> 状态（2026-12-23）：**未部署。** 2026-12-23 决定个人版先留在 Vercel 和 Supabase，见 `docs/design/2026-12-23-personal-edition-decision.md`。目前只做过离线检查，没有在 Docker 里运行过，也没有恢复过真实数据。
 >
 > 已知缺口：导出工具允许跳过无权读取的 `auth.schema_migrations` 和 `storage.migrations`，而 `restore.sh` 缺少它们就会停止。拿到第一份真实导出后先核对 `manifest.json` 的 `excluded`，再决定怎么处理。
 >
