@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Osborn PA 团队版 · 界面稿</title>
+<style>
+:root{
+  --bg:#f3f5f4;--panel:#fff;--ink:#17211f;--mute:#66736f;--line:#dde4e1;--soft:#eaf0ed;
+  --accent:#0b6b5e;--accent-ink:#fff;--accent-soft:#d9ece7;
+  --meet:#5b6b9a;--meet-soft:#e4e8f4;--warn:#b4531f;--warn-soft:#fbe9df;
+  --r:10px;--f:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#111716;--panel:#1a2220;--ink:#e6ecea;--mute:#94a39e;--line:#2b3633;--soft:#222c29;
+  --accent:#57b8a5;--accent-ink:#0c1614;--accent-soft:#1d3b35;
+  --meet:#a4b2dd;--meet-soft:#262d42;--warn:#eb9a6c;--warn-soft:#3b271c;}}
+*{box-sizing:border-box}
+body{margin:0;font:var(--f);color:var(--ink);background:var(--bg)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{display:grid;grid-template-columns:184px minmax(0,1fr);min-height:100vh}
+nav{padding:18px 12px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
+nav h1{font-size:15px;margin:0 8px 14px;font-weight:650}
+nav button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:8px;display:flex;justify-content:space-between;gap:8px}
+nav button:hover{background:var(--soft)}
+nav button[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+nav small{color:var(--mute);font-variant-numeric:tabular-nums}
+nav .me{margin-top:auto;padding:10px;border-top:1px solid var(--line);color:var(--mute);font-size:12.5px}
+main{padding:22px 26px 60px;min-width:0}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+h2{font-size:21px;margin:0;font-weight:650;letter-spacing:-.01em}
+h3{font-size:14px;margin:0 0 10px;font-weight:650}
+header p{margin:0;color:var(--mute)}
+header .end{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 12px;white-space:nowrap}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.text{border:0;background:none;color:var(--accent);padding:4px 6px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;padding:6px 12px}
+.seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+.stack{display:grid;gap:16px}
+.focus{border-left:4px solid var(--accent)}
+.focus strong{display:block;font-size:17px;margin:2px 0 4px}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .grow{flex:1;min-width:0}
+.row b{font-weight:550}
+.meta{color:var(--mute);font-size:12.5px}
+.check{width:18px;height:18px;border:1.5px solid var(--mute);border-radius:5px;background:none;flex:none;padding:0}
+.check[aria-checked=true]{background:var(--accent);border-color:var(--accent)}
+.done b{text-decoration:line-through;color:var(--mute)}
+.time{font-variant-numeric:tabular-nums;color:var(--mute);width:92px;flex:none}
+.tag{font-size:12px;padding:1px 7px;border-radius:99px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.tag.p0{background:var(--warn-soft);color:var(--warn)} .tag.p1{background:var(--accent-soft);color:var(--accent)}
+.tag.meet{background:var(--meet-soft);color:var(--meet)}
+/* calendar */
+.calwrap{display:grid;grid-template-columns:minmax(0,1fr) 236px;gap:16px;align-items:start}
+.cal{padding:0;overflow:auto}
+.calgrid{display:grid;grid-template-columns:48px repeat(5,minmax(104px,1fr));min-width:600px}
+.dh{padding:9px 8px;border-bottom:1px solid var(--line);border-left:1px solid var(--line);font-size:12.5px;color:var(--mute)}
+.dh.now{color:var(--accent);font-weight:650}
+.hours{position:relative;height:540px}
+.hours span{position:absolute;right:7px;font-size:11.5px;color:var(--mute);transform:translateY(-50%);font-variant-numeric:tabular-nums}
+.day{position:relative;border-left:1px solid var(--line);background:repeating-linear-gradient(var(--line) 0 1px,transparent 1px 54px)}
+.ev{position:absolute;left:4px;right:4px;border-radius:6px;padding:4px 7px;font-size:12.5px;line-height:1.35;overflow:hidden;border:0;text-align:left}
+.ev.mine{background:var(--accent);color:var(--accent-ink)}
+.ev.meet{background:var(--meet-soft);color:var(--meet);border-left:3px solid var(--meet)}
+.ev.wait{background:var(--accent-soft);color:var(--accent);border:1.5px dashed var(--accent)}
+.ev i{font-style:normal;opacity:.8;display:block;font-size:11.5px}
+.drag{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:var(--panel);cursor:grab}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;color:var(--mute);font-size:12.5px}
+.legend span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c);border:var(--b,0)}
+/* goals */
+.board{display:grid;grid-template-columns:repeat(4,minmax(190px,1fr));gap:12px;overflow-x:auto;padding-bottom:6px}
+.col{background:var(--soft);border-radius:var(--r);padding:10px}
+.col h3{display:flex;justify-content:space-between;margin:2px 4px 10px}
+.goal{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px}
+.goal b{display:block;font-weight:550;margin-bottom:6px}
+.goal .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.quad{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.quad .col{min-height:168px}
+/* table */
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:620px}
+th{font-weight:550;color:var(--mute);font-size:12.5px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.late{color:var(--warn);font-weight:600}
+/* okr */
+.bar{height:6px;border-radius:99px;background:var(--soft);overflow:hidden;min-width:60px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:99px;width:var(--v)}
+.bar.risk i{background:var(--warn)}
+.okr{padding:0}
+.okr>header{padding:14px 16px;margin:0;align-items:center;flex-wrap:nowrap}
+.okr>header strong{font-size:16px;font-weight:650;display:block}
+.okr .pct{font-size:19px;font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
+.kr{display:grid;grid-template-columns:minmax(0,1fr) 150px 92px 76px;gap:16px;align-items:center;padding:11px 16px;border-top:1px solid var(--line)}
+.kr>.tag{justify-self:start}
+.kr .num{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--mute);display:block;margin-bottom:4px}
+.kids{margin:0;padding:8px 16px 12px 34px;border-top:1px solid var(--line);background:var(--bg);list-style:none}
+.kids li{padding:4px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* team */
+.sum{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:16px;color:var(--mute)}
+.sum b{color:var(--ink);font-size:21px;font-weight:650;font-variant-numeric:tabular-nums;margin-right:5px}
+.sum .late b{color:var(--warn)}
+#team tr[data-m]{cursor:pointer}#team tr[data-m]:hover td{background:var(--soft)}
+.who{border:0;background:none;padding:0;font-weight:600;text-align:left}
+.ev.busy{background:var(--soft);color:var(--mute);border:1px solid var(--line)}
+/* projects */
+.proj{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:16px;align-items:start}
+.score{font-size:27px;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}
+.why{display:flex;gap:18px;flex-wrap:wrap;margin-top:9px;font-size:12.5px;color:var(--mute)}
+.why b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+pre{margin:0;background:#101816;color:#d6e4df;border-radius:8px;padding:14px 16px;overflow-x:auto;font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace}
+pre i{font-style:normal;color:#7fcdbc}
+.note{border:1px dashed var(--mute);border-radius:var(--r);padding:10px 14px;color:var(--mute);margin-bottom:16px;font-size:13px}
+nav .more{display:none}
+[hidden]{display:none!important}
+@media (max-width:760px){
+  .app{display:block}
+  nav{position:fixed;inset:auto 0 0 0;height:auto;flex-direction:row;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--line);background:var(--panel);z-index:5;gap:0}
+  nav h1,nav .me,nav small,nav .wide{display:none}nav .more{display:flex}
+  nav button{flex:1;justify-content:center;padding:9px 2px;font-size:13px}
+  main{padding:16px 14px 84px}
+  .two,.calwrap{grid-template-columns:minmax(0,1fr)}
+  header .end{margin-left:0;width:100%}
+  .calgrid{grid-template-columns:44px minmax(0,1fr);min-width:0}
+  .calgrid .off{display:none}
+  .desk{display:none}
+  .quad{grid-template-columns:1fr}.quad .col{min-height:0}
+  .board{grid-template-columns:repeat(4,78%)}
+  .proj{grid-template-columns:52px minmax(0,1fr)}.proj>.btn{grid-column:2;justify-self:start}
+  .btn,.seg button{min-height:40px}
+  .check{width:24px;height:24px}
+  .scroll{padding:0 14px!important}
+  table{min-width:0;display:block}thead{display:none}tbody{display:block}
+  tr{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 6px;padding:11px 0;border-bottom:1px solid var(--line);align-items:center}
+  tr:last-child{border-bottom:0}td{padding:0;border:0}
+  #tasks td:nth-child(1){grid-row:1/3}#tasks td:nth-child(3),#tasks td:nth-child(5){grid-column:2}#tasks td:nth-child(3){display:none}#tasks td:nth-child(4){display:none}
+  #tasks td:nth-child(6){grid-column:3;grid-row:1/3}
+  #team tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#team td:nth-child(1),#team td:nth-child(6){grid-column:1/3}
+  #team td[data-l]::before{content:attr(data-l) " ";color:var(--mute);font-size:12.5px}
+  .kr{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<nav aria-label="主导航">
+  <h1>Osborn PA</h1>
+  <button data-p="today" aria-current="page">今日 <small>3</small></button>
+  <button data-p="cal">日历</button>
+  <button data-p="okr" class="wide">OKR</button>
+  <button data-p="goals">目标 <small>11</small></button>
+  <button data-p="tasks">任务 <small>5</small></button>
+  <button data-p="projects" class="wide">项目 <small>3</small></button>
+  <button data-p="team" class="wide">团队 <small>6</small></button>
+  <button data-p="cli" class="wide">命令行</button>
+  <button data-p="more" class="more">更多</button>
+  <div class="me">林晓 · 负责人<br>示例公司</div>
+</nav>
+<main>
+<div class="note">界面稿，内容都是虚构的。菜单和切换按钮可以点；在「团队」里点一位同事，能看到这个人的安排。窗口缩窄就是手机上的样子。</div>
+
+<section id="today">
+  <header><h2>12 月 24 日，周四</h2><p>安排了 3 小时，还有 2 段空档</p>
+    <div class="end"><button class="btn">结束今天</button><button class="btn primary">新建</button></div></header>
+  <div class="two">
+    <div class="stack">
+      <div class="panel focus"><span class="meta">今天最重要的一件</span><strong>定稿一季度预算</strong>
+        <span class="meta">新品试点 · 明天截止</span>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary">排到 14:00–15:30</button><button class="btn">选别的时间</button></div></div>
+      <div class="panel"><h3>今天的安排</h3>
+        <div class="row"><span class="time">09:30–10:00</span><div class="grow"><b>团队早会</b></div><span class="tag meet">飞书会议</span></div>
+        <div class="row"><span class="time">10:30–12:00</span><div class="grow"><b>整理渠道报价</b><div class="meta">渠道合作</div></div><button class="btn text">完成</button></div>
+        <div class="row"><span class="time">16:00–17:00</span><div class="grow"><b>试用反馈回访</b><div class="meta">每周四重复</div></div><button class="btn text">完成</button></div></div>
+    </div>
+    <div class="stack">
+      <div class="panel"><h3>到期的任务</h3>
+        <div class="row"><button class="check" role="checkbox" aria-checked="false" aria-label="完成 发送合同修订稿"></button><div class="grow"><b>发送合同修订稿</b><div class="meta late">昨天到期</div></div></div>
+        <div class="row"><button class="check" role="checkbox" aria-checked="false" aria-label="完成 确认场地"></button><div class="grow"><b>确认场地</b><div class="meta">今天 · 周航指派给你</div></div></div>
+        <div class="row done"><button class="check" role="checkbox" aria-checked="true" aria-label="确认物料清单 已完成"></button><div class="grow"><b>确认物料清单</b></div></div></div>
+      <div class="panel"><h3>该复盘的项目</h3>
+        <div class="row"><div class="grow"><b>内部流程改进</b><div class="meta">上次复盘 14 天前</div></div><button class="btn">写复盘</button></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="cal" hidden>
+  <header><h2>12 月 21 日 – 25 日</h2>
+    <div class="end"><span class="seg"><button aria-pressed="false">日</button><button aria-pressed="true">周</button><button aria-pressed="false">月</button></span><button class="btn">今天</button></div></header>
+  <div class="calwrap">
+    <div><div class="panel cal"><div class="calgrid">
+      <div class="dh" style="border-left:0"></div><div class="dh off">周一 21</div><div class="dh off">周二 22</div><div class="dh off">周三 23</div><div class="dh now">周四 24</div><div class="dh off">周五 25</div>
+      <div class="hours"><span style="top:54px">09:00</span><span style="top:108px">10:00</span><span style="top:162px">11:00</span><span style="top:216px">12:00</span><span style="top:270px">13:00</span><span style="top:324px">14:00</span><span style="top:378px">15:00</span><span style="top:432px">16:00</span><span style="top:486px">17:00</span></div>
+      <div class="day off"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev mine" style="top:135px;height:81px">整理用户访谈<i>10:30–12:00</i></button></div>
+      <div class="day off"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev meet" style="top:324px;height:54px">供应商沟通<i>14:00–15:00</i></button></div>
+      <div class="day off"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev mine" style="top:324px;height:108px">预算初稿<i>14:00–16:00</i></button></div>
+      <div class="day"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev mine" style="top:135px;height:81px">整理渠道报价<i>10:30–12:00</i></button><button class="ev wait" style="top:324px;height:81px">定稿一季度预算<i>14:00–15:30 · 待同步到飞书</i></button><button class="ev mine" style="top:432px;height:54px">试用反馈回访<i>每周四</i></button></div>
+      <div class="day off"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev meet" style="top:378px;height:54px">季度评审<i>15:00–16:00</i></button></div>
+    </div></div>
+    <div class="legend"><span style="--c:var(--accent)">我排的时间</span><span style="--c:var(--meet-soft);--b:1px solid var(--meet)">飞书会议，只读</span><span style="--c:var(--accent-soft);--b:1.5px dashed var(--accent)">还没同步到飞书</span></div></div>
+    <div class="panel desk"><h3>拖进日历来排期</h3>
+      <div class="drag"><b>准备季度评审</b><div class="meta">目标 · 本周</div></div>
+      <div class="drag"><b>确认场地</b><div class="meta">任务 · 今天到期</div></div>
+      <div class="drag"><b>回复渠道合作邮件</b><div class="meta">任务 · 周五到期</div></div>
+      <button class="btn text">显示全部 9 项</button></div>
+  </div>
+</section>
+
+<section id="goals" hidden>
+  <header><h2>目标</h2>
+    <div class="end"><span class="seg" id="gseg"><button aria-pressed="true" data-g="board">按时间</button><button aria-pressed="false" data-g="quad">轻重缓急</button></span><button class="btn primary">新建目标</button></div></header>
+  <div id="gboard" class="board">
+    <div class="col"><h3>今天 <span class="meta">2</span></h3>
+      <div class="goal"><b>定稿一季度预算</b><div class="meta"><span class="tag p0">重要紧急</span>新品试点</div></div>
+      <div class="goal"><b>整理渠道报价</b><div class="meta"><span class="tag p1">重要</span>已排 10:30</div></div></div>
+    <div class="col"><h3>本周 <span class="meta">3</span></h3>
+      <div class="goal"><b>准备季度评审</b><div class="meta"><span class="tag p1">重要</span>2/5 任务</div></div>
+      <div class="goal"><b>试用反馈回访</b><div class="meta">每周四</div></div>
+      <div class="goal"><b>更新个人发展计划</b><div class="meta"><span class="tag">仅自己可见</span></div></div></div>
+    <div class="col"><h3>本月 <span class="meta">2</span></h3>
+      <div class="goal"><b>新品试点上线</b><div class="meta"><span class="tag p1">重要</span>4/11 任务</div></div>
+      <div class="goal"><b>招聘运营同事</b><div class="meta">陈一负责</div></div></div>
+    <div class="col"><h3>收件箱 <span class="meta">4</span></h3>
+      <div class="goal"><b>调研竞品定价</b></div><div class="goal"><b>整理共享文件夹</b></div><button class="btn text">还有 2 个</button></div>
+  </div>
+  <div id="gquad" class="quad" hidden>
+    <div class="col"><h3>重要且紧急</h3><div class="goal"><b>定稿一季度预算</b><div class="meta">明天截止</div></div></div>
+    <div class="col"><h3>重要不紧急</h3><div class="goal"><b>准备季度评审</b><div class="meta">本周</div></div><div class="goal"><b>新品试点上线</b><div class="meta">本月</div></div></div>
+    <div class="col"><h3>紧急不重要</h3><div class="goal"><b>试用反馈回访</b><div class="meta">每周四</div></div></div>
+    <div class="col"><h3>不重要不紧急</h3><div class="goal"><b>整理共享文件夹</b><div class="meta">收件箱</div></div></div>
+  </div>
+</section>
+
+<section id="tasks" hidden>
+  <header><h2>任务</h2>
+    <div class="end"><span class="seg"><button aria-pressed="true">我负责的</button><button aria-pressed="false">我指派的</button><button aria-pressed="false">全部</button></span><button class="btn primary">新建任务</button></div></header>
+  <div class="panel scroll" style="padding:4px 8px"><table>
+    <thead><tr><th style="width:34px"></th><th>任务</th><th>所属目标</th><th>负责人</th><th>截止</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><button class="check" role="checkbox" aria-checked="false" aria-label="完成"></button></td><td>发送合同修订稿</td><td class="meta">渠道合作签约</td><td>林晓</td><td class="late">昨天</td><td><button class="btn text">排期</button></td></tr>
+      <tr><td><button class="check" role="checkbox" aria-checked="false" aria-label="完成"></button></td><td>确认场地</td><td class="meta">准备季度评审</td><td>林晓</td><td>今天</td><td><button class="btn text">排期</button></td></tr>
+      <tr><td><button class="check" role="checkbox" aria-checked="false" aria-label="完成"></button></td><td>回复渠道合作邮件</td><td class="meta">渠道合作签约</td><td>林晓</td><td>周五</td><td><button class="btn text">排期</button></td></tr>
+      <tr><td><button class="check" role="checkbox" aria-checked="false" aria-label="完成"></button></td><td>汇总试点数据</td><td class="meta">新品试点上线</td><td>林晓</td><td>12 月 30 日</td><td class="meta">已排周二 10:00</td></tr>
+      <tr><td><button class="check" role="checkbox" aria-checked="false" aria-label="完成"></button></td><td>更新报价模板</td><td class="meta">无</td><td>林晓</td><td class="meta">未定</td><td><button class="btn text">排期</button></td></tr>
+    </tbody></table></div>
+</section>
+
+<section id="projects" hidden>
+  <header><h2>项目</h2><p>按要事为先排序，分数每天更新</p><div class="end"><button class="btn primary">新建项目</button></div></header>
+  <div class="stack">
+    <div class="panel proj"><div><div class="score">85</div><span class="meta">重要紧急</span></div>
+      <div><h3 style="margin:0;font-size:16px">新品试点</h3><div class="meta">周航负责 · 5 人参与 · 截止 1 月 8 日</div>
+        <div class="why"><span>截止压力 <b>24</b></span><span>复盘逾期 <b>6</b></span><span>相关人关注 <b>28</b></span></div></div><button class="btn">打开</button></div>
+    <div class="panel proj"><div><div class="score">62</div><span class="meta">已置顶</span></div>
+      <div><h3 style="margin:0;font-size:16px">渠道合作</h3><div class="meta">林晓负责 · 置顶理由：本周要签约</div>
+        <div class="why"><span>截止压力 <b>18</b></span><span>复盘逾期 <b>0</b></span><span>相关人关注 <b>11</b></span></div></div><button class="btn">打开</button></div>
+    <div class="panel proj"><div><div class="score">41</div><span class="meta">重要不紧急</span></div>
+      <div><h3 style="margin:0;font-size:16px">内部流程改进</h3><div class="meta">陈一负责 · 没有截止日期</div>
+        <div class="why"><span>截止压力 <b>0</b></span><span>复盘逾期 <b>12</b></span><span>相关人关注 <b>4</b></span></div></div><button class="btn">写复盘</button></div>
+  </div>
+</section>
+
+<section id="okr" hidden>
+  <header><h2>OKR</h2><p>第 1 季度，还有 8 天开始</p>
+    <div class="end"><span class="seg"><button aria-pressed="true">公司</button><button aria-pressed="false">我的</button><button aria-pressed="false">全部</button></span><button class="btn">2027 Q1</button><button class="btn primary">新建 OKR</button></div></header>
+  <div class="stack">
+    <div class="panel okr"><header><div><strong>让新品试点跑通并开始收费</strong><span class="meta">林晓负责 · 全公司可见</span></div><span class="pct">38%</span></header>
+      <div class="kr"><div><b>签下 20 家付费试点客户</b><div class="meta">周航</div></div><div><span class="num">9 / 20 家</span><div class="bar" style="--v:45%"><i></i></div></div><span class="tag p1">进展正常</span><button class="btn">更新</button></div>
+      <ul class="kids"><li><b>渠道合作签约</b><span class="meta">目标 · 林晓 · 3/7 任务</span></li><li>发送合同修订稿<span class="meta late">任务 · 林晓 · 昨天到期</span></li><li>整理第二批客户名单<span class="meta">任务 · 苏南 · 周五</span></li></ul>
+      <div class="kr"><div><b>试点客户每周使用 3 次以上</b><div class="meta">苏南</div></div><div><span class="num">1.8 / 3 次</span><div class="bar risk" style="--v:60%"><i></i></div></div><span class="tag p0">有风险</span><button class="btn">更新</button></div>
+      <div class="kr"><div><b>完成上线准备清单</b><div class="meta">陈一 · 按任务自动计算</div></div><div><span class="num">1 / 11 任务</span><div class="bar" style="--v:9%"><i></i></div></div><span class="tag p1">进展正常</span><button class="btn">查看</button></div></div>
+    <div class="panel okr"><header><div><strong>把交付流程缩短到两周</strong><span class="meta">陈一负责 · 对齐「让新品试点跑通并开始收费」</span></div><span class="pct">25%</span></header>
+      <div class="kr"><div><b>平均交付天数从 30 天降到 14 天</b><div class="meta">陈一 · 16 天没更新</div></div><div><span class="num">26 → 14 天</span><div class="bar" style="--v:25%"><i></i></div></div><span class="tag">待更新</span><button class="btn">提醒</button></div></div>
+  </div>
+</section>
+
+<section id="team" hidden>
+  <div id="tlist"><header><h2>团队</h2><p>需要关注的排在前面</p>
+    <div class="end"><span class="seg"><button aria-pressed="false">今天</button><button aria-pressed="true">本周</button><button aria-pressed="false">本月</button></span></div></header>
+  <div class="sum"><span><b>32%</b>公司 OKR 进度</span><span><b>27</b>本周完成的任务</span><span class="late"><b>4</b>逾期任务</span><span><b>1</b>项关键结果两周没更新</span></div>
+  <div class="panel scroll" style="padding:4px 8px"><table>
+    <thead><tr><th>成员</th><th>OKR</th><th>有风险</th><th>任务</th><th>本周完成</th><th>本周安排</th></tr></thead><tbody>
+      <tr data-m="苏南"><td><button class="who">苏南</button></td><td data-l="OKR"><div style="display:inline-flex;gap:8px;align-items:center"><div class="bar risk" style="--v:41%"><i></i></div>41%</div></td><td data-l="风险">1</td><td data-l="任务">7 项进行中，<span class="late">2 逾期</span></td><td data-l="本周完成">3 项</td><td data-l="本周安排">18 小时 <span class="meta">/ 忙 26 小时</span></td></tr>
+      <tr data-m="陈一"><td><button class="who">陈一</button></td><td data-l="OKR"><div style="display:inline-flex;gap:8px;align-items:center"><div class="bar" style="--v:25%"><i></i></div>25%</div></td><td data-l="风险"><span class="meta">无</span></td><td data-l="任务">9 项进行中，<span class="late">1 逾期</span></td><td data-l="本周完成">6 项</td><td data-l="本周安排">24 小时 <span class="meta">/ 忙 31 小时</span></td></tr>
+      <tr data-m="林晓"><td><button class="who">林晓</button></td><td data-l="OKR"><div style="display:inline-flex;gap:8px;align-items:center"><div class="bar" style="--v:45%"><i></i></div>45%</div></td><td data-l="风险"><span class="meta">无</span></td><td data-l="任务">5 项进行中，<span class="late">1 逾期</span></td><td data-l="本周完成">4 项</td><td data-l="本周安排">16 小时 <span class="meta">/ 忙 29 小时</span></td></tr>
+      <tr data-m="周航"><td><button class="who">周航</button></td><td data-l="OKR"><div style="display:inline-flex;gap:8px;align-items:center"><div class="bar" style="--v:45%"><i></i></div>45%</div></td><td data-l="风险"><span class="meta">无</span></td><td data-l="任务">6 项进行中，无逾期</td><td data-l="本周完成">5 项</td><td data-l="本周安排">21 小时 <span class="meta">/ 忙 27 小时</span></td></tr>
+      <tr data-m="江宁"><td><button class="who">江宁</button></td><td data-l="OKR"><div style="display:inline-flex;gap:8px;align-items:center"><div class="bar" style="--v:38%"><i></i></div>38%</div></td><td data-l="风险"><span class="meta">无</span></td><td data-l="任务">4 项进行中，无逾期</td><td data-l="本周完成">6 项</td><td data-l="本周安排">22 小时 <span class="meta">/ 忙 25 小时</span></td></tr>
+      <tr data-m="叶舟"><td><button class="who">叶舟</button></td><td data-l="OKR"><div style="display:inline-flex;gap:8px;align-items:center"><div class="bar" style="--v:52%"><i></i></div>52%</div></td><td data-l="风险"><span class="meta">无</span></td><td data-l="任务">3 项进行中，无逾期</td><td data-l="本周完成">3 项</td><td data-l="本周安排">19 小时 <span class="meta">/ 忙 24 小时</span></td></tr>
+    </tbody></table></div>
+  <p class="meta" style="margin-top:12px">私人安排只计入忙碌时长，不显示内容，也不计入任务和目标数量。</p></div>
+  <div id="tone" hidden><header><button class="btn" id="back">返回团队</button><h2>苏南</h2><p>运营 · 2 项逾期，1 项关键结果有风险</p></header>
+  <div class="two"><div class="panel cal"><div class="calgrid" style="grid-template-columns:48px repeat(3,minmax(104px,1fr));min-width:0">
+      <div class="dh" style="border-left:0"></div><div class="dh off">周三 23</div><div class="dh now">周四 24</div><div class="dh off">周五 25</div>
+      <div class="hours"><span style="top:54px">09:00</span><span style="top:108px">10:00</span><span style="top:162px">11:00</span><span style="top:216px">12:00</span><span style="top:270px">13:00</span><span style="top:324px">14:00</span><span style="top:378px">15:00</span><span style="top:432px">16:00</span><span style="top:486px">17:00</span></div>
+      <div class="day off"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev mine" style="top:324px;height:108px">客户使用数据<i>14:00–16:00</i></button></div>
+      <div class="day"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev mine" style="top:135px;height:81px">回访 5 家试点客户<i>10:30–12:00</i></button><button class="ev busy" style="top:378px;height:54px">忙碌<i>私人安排</i></button></div>
+      <div class="day off"><button class="ev meet" style="top:81px;height:27px">团队早会</button><button class="ev meet" style="top:378px;height:54px">季度评审<i>15:00–16:00</i></button></div></div></div>
+    <div class="stack"><div class="panel"><h3>任务</h3>
+      <div class="row"><div class="grow"><b>汇总一月排期</b><div class="meta late">周一到期</div></div><span class="tag">进行中</span></div>
+      <div class="row"><div class="grow"><b>更新客户问题清单</b><div class="meta late">昨天到期</div></div><span class="tag">未开始</span></div>
+      <div class="row"><div class="grow"><b>整理第二批客户名单</b><div class="meta">周五到期</div></div><span class="tag">进行中</span></div>
+      <button class="btn">指派新任务</button></div>
+      <div class="panel"><h3>关键结果</h3><div class="row"><div class="grow"><b>试点客户每周使用 3 次以上</b><div class="bar risk" style="--v:60%;margin-top:7px"><i></i></div></div><span class="tag p0">有风险</span></div>
+      <p class="meta" style="margin:8px 0 0">最近更新：两家客户停用，本周逐一回访。</p></div></div></div></div>
+</section>
+
+<section id="more" hidden>
+  <header><h2>更多</h2></header>
+  <div class="panel"><div class="row"><button class="btn text" data-go="okr">OKR</button></div><div class="row"><button class="btn text" data-go="projects">项目</button></div><div class="row"><button class="btn text" data-go="team">团队</button></div><div class="row"><button class="btn text" data-go="cli">命令行</button></div></div>
+</section>
+
+<section id="cli" hidden>
+  <header><h2>命令行</h2><p>用自己的身份，看到的和网页一样</p></header>
+  <pre><i>$</i> ospa login
+在浏览器里点「允许」，这台电脑就登录好了。
+已登录：林晓（示例公司），90 天内有效。
+
+<i>$</i> ospa today
+最重要  定稿一季度预算        明天截止
+10:30   整理渠道报价          90 分钟
+16:00   试用反馈回访          60 分钟
+到期    发送合同修订稿        昨天
+        确认场地              今天
+
+<i>$</i> ospa team
+苏南    OKR 41%   7 项进行中   2 逾期   本周完成 3
+陈一    OKR 25%   9 项进行中   1 逾期   本周完成 6
+周航    OKR 45%   6 项进行中   0 逾期   本周完成 5
+
+<i>$</i> ospa kr update K-3 --value 9 --note "本周新签 2 家"
+已更新：签下 20 家付费试点客户，9 / 20 家（45%）。
+
+<i>$</i> ospa schedule G-14 --start "14:00" --minutes 90
+已排期：定稿一季度预算，今天 14:00–15:30，已写入飞书日历。
+
+<i>$</i> ospa task done T-31
+这个任务 2 分钟前被周航改过：截止日期改为周五。
+没有保存。确认后加 --force 再试。</pre>
+</section>
+</main></div>
+<script>
+const nav=[...document.querySelectorAll('nav button')],secs=[...document.querySelectorAll('main>section')];
+function go(p){nav.forEach(b=>b.dataset.p===p?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));secs.forEach(s=>s.hidden=s.id!==p);scrollTo(0,0)}
+nav.forEach(b=>b.onclick=()=>{go(b.dataset.p);history.replaceState(null,'','#'+b.dataset.p)});
+if(secs.some(s=>'#'+s.id===location.hash))go(location.hash.slice(1));
+document.querySelectorAll('.seg').forEach(g=>g.onclick=e=>{const b=e.target.closest('button');if(!b)return;g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));if(b.dataset.g){gboard.hidden=b.dataset.g!=='board';gquad.hidden=b.dataset.g!=='quad'}});
+document.querySelectorAll('.check').forEach(c=>c.onclick=()=>{const on=c.getAttribute('aria-checked')!=='true';c.setAttribute('aria-checked',on);c.closest('.row')?.classList.toggle('done',on)});
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+document.querySelectorAll('tr[data-m]').forEach(r=>r.onclick=()=>{tlist.hidden=true;tone.hidden=false;tone.querySelector('h2').textContent=r.dataset.m;scrollTo(0,0)});
+back.onclick=()=>{tone.hidden=true;tlist.hidden=false};
+</script>
+</body>
+</html>
