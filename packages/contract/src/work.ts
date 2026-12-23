@@ -25,6 +25,8 @@ const projectRequired = { message: '项目可见需要指定项目', path: ['pro
 
 export const Goal = z.strictObject({
   ...mainFields('G'), ...shared, ...priority, owner: Person, bucket: Bucket, status: GoalStatus, tasks: taskCounts,
+  // Imports can prepend the complete personal goal text to its original note.
+  note: z.string().max(200_002),
 })
 export const GoalQuery = PageQuery.extend({
   ...filters, owner: personFilter.optional(), bucket: Bucket.optional(), status: GoalStatus.or(z.literal('all')).optional(),

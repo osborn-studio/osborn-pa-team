@@ -24,11 +24,13 @@ it('binds PKCE and org to the attempt, then sets a hashed 30-day session', async
   expect(cookie).toMatchObject({ secure: true, httpOnly: true, path: '/', sameSite: 'Lax', maxAge: 2592000 })
   expect(cookie).not.toHaveProperty('domain')
   expect(Buffer.from(cookie.value, 'base64url')).toHaveLength(32)
-  const { rows } = await db.query('SELECT expires_at FROM sessions WHERE token_hash = $1', [sha(cookie.value)])
-  expect(rows).toEqual([{ expires_at: new Date(time + 2592000_000) }])
+  const { rows } = await db.query<{ user_id: string, expires_at: Date }>(
+    'SELECT user_id, expires_at FROM sessions WHERE token_hash = $1', [sha(cookie.value)])
+  expect(rows).toEqual([{ user_id: expect.any(String), expires_at: new Date(time + 2592000_000) }])
+  const person = { id: rows[0]!.user_id, name: '小王', avatarUrl: profile.avatar_url }
   const me = await app.inject({ url: '/api/me', cookies: { [session]: cookie.value } })
   expect(me.json()).toEqual({
-    org: 'dm', orgName: '町萌', name: '小王', avatarUrl: profile.avatar_url, calendarConnected: false,
+    ...person, org: 'dm', orgName: '町萌', calendarConnected: false, role: 'manager', canSeeMe: [person],
   })
   expect(await counts()).toEqual({ users: 1, sessions: 1, tokens: 0 })
 })
@@ -143,8 +145,8 @@ it.each(['login', 'calendar'])('prunes only expired attempts when starting %s', 
   const live = await start(cookies)
   advance(599999)
   const fresh = await start(purpose === 'calendar' ? cookies : {})
-  const { rows } = await db.query('SELECT state_hash FROM login_attempts ORDER BY expires_at')
-  expect(rows).toEqual([live, fresh].map(flow => ({ state_hash: new Uint8Array(sha(flow.state)) })))
+  const { rows } = await db.query<{ state_hash: Uint8Array }>('SELECT state_hash FROM login_attempts ORDER BY expires_at')
+  expect(rows.map(r => Buffer.from(r.state_hash))).toEqual([live, fresh].map(flow => sha(flow.state)))
 })
 
 it('distinguishes OAuth redirects from profile failures without echoing provider text', async () => {

@@ -112,7 +112,7 @@ export function authRoutes(app: FastifyInstance, deps: Deps) {
           return forbidden(reply, '请使用当前登录的飞书账号授权日历。')
         }
         stage = 'save'
-        await saveTokens(deps, user.id, tokens)
+        await saveTokens(deps, user.id, tokens, org.slug)
       } else {
         stage = 'save'
         const token = await createSession(db, org.slug, profile, now())
@@ -130,14 +130,5 @@ export function authRoutes(app: FastifyInstance, deps: Deps) {
     const token = req.cookies[sessionCookie]
     if (token) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hash(token)])
     return reply.clearCookie(sessionCookie, flags).code(204).send()
-  })
-
-  app.get('/api/me', async (req, reply) => {
-    const user = await currentUser(deps, req)
-    if (!user) return reply.code(401).send()
-    return {
-      org: user.org.slug, orgName: user.org.name, name: user.name,
-      avatarUrl: user.avatar_url, calendarConnected: user.calendar_connected,
-    }
   })
 }

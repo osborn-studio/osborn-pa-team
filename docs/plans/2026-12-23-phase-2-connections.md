@@ -16,7 +16,7 @@ Order: A Feishu calendar and availability, B Google Calendar, C Feishu tasks and
 - `Block` gains `allDay: boolean`, `url: string|null`, `label: string|null`. PATCH and DELETE on a source other than `app` answer 403.
 - Window: 7 days back to 60 days ahead. Imported blocks outside it are deleted.
 
-**Migration 003**, tables not readable by `ospa_app` unless noted:
+**Migration 004**, tables not readable by `ospa_app` unless noted:
 
 - `google_accounts (org, user_id, email, refresh_token_enc, access_token_enc, access_expires_at, scopes, detail: 'titles'|'busy', team: boolean, status, last_sync_at, last_error)`.
 - `sync_links (org, user_id, provider, kind, record_id, remote_calendar, remote_id, hash, remote_updated_at, state)`: which remote object belongs to which record. Unique on record and target, and on the remote id. `kind`: `block | task | mirror | google_event`.

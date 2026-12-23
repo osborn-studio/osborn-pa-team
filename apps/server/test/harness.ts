@@ -27,14 +27,17 @@ const sha = (value: string) => createHash('sha256').update(value).digest()
 
 beforeAll(async () => { await migrate(db) }, 20000)
 afterAll(async () => {
-  await app.close()
-  await close()
+  try {
+    await app.close()
+  } finally {
+    await close()
+  }
 })
 beforeEach(async () => {
   lines.length = 0
   api = fakeFetch()
   time = Date.parse('2026-12-23T08:00:00Z')
-  await db.query('TRUNCATE users, login_attempts, sessions, feishu_tokens, probe_events')
+  await db.query('TRUNCATE users, login_attempts, probe_events, ref_counters, cli_logins CASCADE')
 })
 
 async function start(cookies: Record<string, string> = {}) {

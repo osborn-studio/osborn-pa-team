@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=3",
     "build": "node build.mjs",
     "dev": "tsx watch src/main.ts"
   },

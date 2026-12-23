@@ -1,7 +1,40 @@
+import { randomUUID } from 'node:crypto'
 import { PGlite, type Transaction } from '@electric-sql/pglite'
-import type { Db } from '../src/db/index.js'
+import { postgres, type Db } from '../src/db/index.js'
+
+function isolatedPostgres(url: URL) {
+  const schema = 'ospa_test_' + randomUUID().replaceAll('-', '')
+  // Every connection in the pool must see only this test's tables, including during migrations.
+  const options = url.searchParams.get('options') ?? ''
+  url.searchParams.set('options', `${options} -csearch_path=${schema}`.trim())
+  const pool = postgres(url.href)
+  let created: Promise<unknown> | undefined
+  const ready = () => created ??= pool.db.query(`CREATE SCHEMA ${schema}`)
+  const db: Db = {
+    async query<T>(text: string, params?: unknown[]) {
+      await ready()
+      return pool.db.query<T>(text, params)
+    },
+    async tx(fn) {
+      await ready()
+      return pool.db.tx(fn)
+    },
+  }
+  async function close() {
+    try {
+      if (created) {
+        await created
+        await pool.db.query(`DROP SCHEMA ${schema} CASCADE`)
+      }
+    } finally {
+      await pool.close()
+    }
+  }
+  return { db, close }
+}
 
 export function database() {
+  if (process.env.TEST_DATABASE_URL) return isolatedPostgres(new URL(process.env.TEST_DATABASE_URL))
   const pg = new PGlite()
   function adapt(client: PGlite | Transaction): Db {
     return {

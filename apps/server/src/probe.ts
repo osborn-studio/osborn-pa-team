@@ -2,15 +2,14 @@ import type { FastifyInstance } from 'fastify'
 import type { Deps } from './app.js'
 import { FeishuError } from './feishu/http.js'
 import { primaryCalendar, subscribe } from './feishu/calendar.js'
-import { currentUser } from './session.js'
+import { ApiFailure, withUser } from './api.js'
 import { accessToken } from './tokens.js'
 
 export function probeRoutes(app: FastifyInstance, deps: Deps) {
   app.post('/api/probe/subscribe', async (req, reply) => {
-    const user = await currentUser(deps, req)
-    if (!user) return reply.code(401).send()
+    const user = await withUser(deps, req, async ctx => ctx.user)
     const token = await accessToken(deps, user.id)
-    if (!token) return reply.code(403).send()
+    if (!token) throw new ApiFailure('forbidden')
     const org = user.org.slug
     let stage: 'primary' | 'subscribe' = 'primary'
     try {
@@ -25,14 +24,12 @@ export function probeRoutes(app: FastifyInstance, deps: Deps) {
     }
   })
 
-  app.get('/api/probe', async (req, reply) => {
-    const user = await currentUser(deps, req)
-    if (!user) return reply.code(401).send()
-    const { rows } = await deps.db.query(`
+  app.get('/api/probe', req => withUser(deps, req, async ({ tx, user }) => {
+    const { rows } = await tx.query(`
       SELECT event_type AS "eventType", change_type AS "changeType", has_event_id AS "hasEventId",
              feishu_created_at AS "feishuCreatedAt", received_at AS "receivedAt"
       FROM probe_events WHERE org = $1 AND open_id = $2
       ORDER BY received_at DESC, id DESC LIMIT 5`, [user.org.slug, user.open_id])
     return { connection: deps.events.status(user.org.slug), lastEvents: rows }
-  })
+  }))
 }
