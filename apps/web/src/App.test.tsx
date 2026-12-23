@@ -234,7 +234,9 @@ it('成员在同事页面和设置中没有管理入口', async () => {
   await screen.findByText('命令行登录')
   expect(screen.queryByText('成员管理')).toBeNull()
   expect(fetcher.mock.calls.some(([path]) => path === '/api/members')).toBe(false)
-  expect(screen.getByText(/curl -fsSLo/).textContent).toContain(location.origin + '/cli/ospa.mjs && chmod +x ~/.local/bin/ospa\nospa login')
+  expect(screen.getByText(/curl -fsSLo/).textContent).toBe(
+    'mkdir -p ~/.local/bin && curl -fsSLo ~/.local/bin/ospa --compressed ' +
+    location.origin + '/cli/ospa.mjs && chmod +x ~/.local/bin/ospa\nospa login')
 })
 
 it.each(['允许', '拒绝'])('命令行确认码和设备名称核对后可%s登录', async label => {

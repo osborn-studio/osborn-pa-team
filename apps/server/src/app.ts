@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify from 'fastify'
@@ -32,6 +34,23 @@ export interface Deps {
 
 const csp = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'self' https://*.feishu.cn"
 const reserved = /^\/(api|auth)(?:[/?]|$)/
+const staticOnly = /^\/(assets|cli)(?:[/?]|$)/
+const gzipAsync = promisify(gzip)
+
+function cliExchange(url?: string) {
+  return url === '/api/cli/token' || url === '/api/cli/login'
+}
+
+function acceptsGzip(header = '') {
+  let wildcard = false
+  for (const entry of header.toLowerCase().split(',')) {
+    const [name, quality = '1'] = entry.split(/;\s*q\s*=/)
+    const encoding = name?.trim()
+    if (encoding === 'gzip') return Number(quality) > 0
+    if (encoding === '*') wildcard = Number(quality) > 0
+  }
+  return wildcard
+}
 
 export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
   const deps = { ...input, log: input.log ?? log }
@@ -47,10 +66,25 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
       if (req.routeOptions.url?.startsWith('/auth/')) return sendError(reply, new ApiFailure('unauthorized'))
       return
     }
-    if (req.routeOptions.url === '/api/cli/token' || req.routeOptions.url === '/api/cli/login') return
+    if (cliExchange(req.routeOptions.url)) return
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin !== deps.config.publicOrigin) {
       return sendError(reply, new ApiFailure('forbidden'))
     }
+  })
+  app.addHook('onSend', async (req, reply, payload) => {
+    const route = req.routeOptions.url
+    if (!route?.startsWith('/api/') || cliExchange(route) || reply.statusCode === 204) return payload
+    if (reply.hasHeader('Content-Encoding')) return payload
+    const type = reply.getHeader('Content-Type')
+    if (typeof type !== 'string' || !/^application\/json(;|$)/i.test(type)) return payload
+    if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload
+    if (Buffer.byteLength(payload) <= 1024) return payload
+
+    reply.header('Vary', 'Accept-Encoding')
+    if (!acceptsGzip(req.headers['accept-encoding'])) return payload
+    const compressed = await gzipAsync(payload)
+    reply.header('Content-Encoding', 'gzip')
+    return compressed
   })
   app.setErrorHandler((error, _req, reply) => handleError(deps, error, reply))
 
@@ -76,10 +110,22 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
   registerShift(app, deps)
 
   const root = deps.config.webDist ?? resolve(import.meta.dirname, '../../web/dist')
+  const assets = join(root, 'assets') + sep
   const hasWeb = existsSync(join(root, 'index.html'))
-  if (hasWeb) app.register(fastifyStatic, { root, allowedPath: path => !reserved.test(path) })
+  if (hasWeb) app.register(fastifyStatic, {
+    root,
+    allowedPath: path => !reserved.test(path),
+    preCompressed: true,
+    cacheControl: false,
+    setHeaders(reply, path) {
+      reply.header('Cache-Control', path.startsWith(assets)
+        ? 'public, max-age=31536000, immutable' : 'no-cache')
+    },
+  })
   app.setNotFoundHandler((req, reply) => {
-    if (hasWeb && req.method === 'GET' && !reserved.test(req.url)) return reply.sendFile('index.html')
+    if (hasWeb && req.method === 'GET' && !reserved.test(req.url) && !staticOnly.test(req.url)) {
+      return reply.sendFile('index.html')
+    }
     return sendError(reply, new ApiFailure('not_found'))
   })
   return app

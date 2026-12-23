@@ -20,7 +20,7 @@ ENV NODE_ENV=production
 RUN npm ci --ignore-scripts --omit=dev && npm cache clean --force
 COPY --chmod=0755 --from=build /app/apps/server/dist apps/server/dist
 COPY --chmod=0755 --from=build /app/apps/web/dist apps/web/dist
-COPY --chmod=0755 --from=build /app/apps/cli/dist/ospa.mjs apps/web/dist/cli/ospa.mjs
+COPY --chmod=0755 --from=build /app/apps/cli/dist/ospa.mjs* apps/web/dist/cli/
 USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

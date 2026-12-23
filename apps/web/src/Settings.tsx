@@ -104,7 +104,7 @@ export function Settings() {
       <section className="panel">
         <h3>命令行登录</h3>
         <p>用自己的身份，看到的和网页一样。请在电脑终端依次运行下面两条命令，然后在浏览器里确认登录。</p>
-        <pre>{`curl -fsSLo ~/.local/bin/ospa ${location.origin}/cli/ospa.mjs && chmod +x ~/.local/bin/ospa
+        <pre>{`mkdir -p ~/.local/bin && curl -fsSLo ~/.local/bin/ospa --compressed ${location.origin}/cli/ospa.mjs && chmod +x ~/.local/bin/ospa
 ospa login`}</pre>
         <Load state={tokens} />
         {tokens.data?.items.length === 0 && <Empty>还没有登录的电脑。运行上面的命令开始登录。</Empty>}

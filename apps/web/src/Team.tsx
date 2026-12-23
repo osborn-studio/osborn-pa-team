@@ -76,8 +76,10 @@ export function Team({ id }: { id?: string }) {
               {pct ?? '暂无'}</span>
               {okr.stale > 0 && <div className="late">{okr.stale} 项两周没更新</div>}</td>
             <td data-l="风险">{okr.atRisk || '无'}</td>
-            <td data-l="任务">{tasks.open} 项进行中，{tasks.overdue
-              ? <span className="late">{tasks.overdue} 逾期</span> : '无逾期'}</td>
+            <td data-l="任务" className="task-summary">
+              <span>{tasks.open} 项进行中，</span><wbr />
+              {tasks.overdue ? <span className="late">{tasks.overdue} 逾期</span> : <span>无逾期</span>}
+            </td>
             <td data-l={range + '完成'}>{tasks.done} 项</td>
             <td data-l={range + '安排'}>{duration(plannedMinutes)} <span className="meta">/ 忙 {duration(busyMinutes)}</span></td>
           </tr>

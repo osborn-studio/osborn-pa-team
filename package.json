@@ -4,7 +4,7 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present && node apps/web/precompress.mjs apps/web/dist apps/cli/dist",
     "dev": "npm run dev -w apps/server & server=$!; trap \"kill $server\" EXIT; npm run dev -w apps/web"
   },
   "type": "module",
