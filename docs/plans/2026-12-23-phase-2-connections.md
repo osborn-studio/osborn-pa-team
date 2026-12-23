@@ -55,6 +55,8 @@ CLI: `ospa free NAME... [--minutes 30] [--week]`, `ospa meet NAME... --title T -
 
 ## B. Google Calendar
 
+The production server cannot reach Google (measured 2026-12-23), the Singapore server can. All Google requests therefore go through `GOOGLE_PROXY`, an HTTP CONNECT proxy on the Singapore server: `deploy/google-relay/`, one small Node file in a container next to its own Tailscale container, reachable only inside the tailnet, access limited to the node `osborn-pa` by a Tailscale rule, and to the targets `oauth2.googleapis.com:443`, `www.googleapis.com:443` and `openidconnect.googleapis.com:443`. TLS stays end to end between our server and Google; the relay logs only time, target host and byte counts. When it is unreachable, jobs wait and the settings page says so.
+
 OAuth web client, code flow with PKCE, `access_type=offline`, `prompt=consent`, scopes `openid email https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.freebusy`. Redirect `<origin>/auth/google/callback`. Client id and secret come from the server's environment; without them the section says that the administrator has not set it up. Loopback alternative in case Google refuses the redirect: `ospa google connect` listens on 127.0.0.1, completes the consent there and hands the code to the server.
 
 The app creates secondary calendars: "我的安排"; for managers who switch it on, one "<company> · 团队" per company in which they are a manager. Calendars deleted by the owner in Google switch that part off instead of being recreated.
