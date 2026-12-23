@@ -33,7 +33,8 @@ export function exchangeCode(
   input: Client & { appSecret: string, code: string, codeVerifier: string },
   fetch: typeof globalThis.fetch,
 ) {
-  return request(fetch, 'https://accounts.feishu.cn/oauth/v3/token', {
+  // Feishu currently supports PKCE only on v2 (v3 returns 20049).
+  return request(fetch, 'https://open.feishu.cn/open-apis/authen/v2/oauth/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

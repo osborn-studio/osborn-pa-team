@@ -35,7 +35,7 @@ Ordered `.sql` files, applied once each inside a transaction under an advisory l
 
 ### Feishu client (`src/feishu/oauth.ts`)
 - `authorizeUrl({ appId, redirectUri, state, codeChallenge, scopes })` → `https://accounts.feishu.cn/open-apis/authen/v1/authorize` with `response_type=code`, `code_challenge_method=S256`; `scope` omitted when empty.
-- `exchangeCode({ appId, appSecret, code, redirectUri, codeVerifier })` → POST `https://accounts.feishu.cn/oauth/v3/token`, JSON body, `grant_type=authorization_code`. Success means HTTP 200 and `access_token` present and (`code` absent or 0).
+- `exchangeCode({ appId, appSecret, code, redirectUri, codeVerifier })` → POST `https://open.feishu.cn/open-apis/authen/v2/oauth/token`, JSON body, `grant_type=authorization_code`. Success means HTTP 200 and `access_token` present and (`code` absent or 0).
 - `getUserInfo(accessToken)` → GET `https://open.feishu.cn/open-apis/authen/v1/user_info`.
 - 10 s timeout, injected `fetch`, errors carry Feishu `code`/`error` and never a token, code or secret.
 

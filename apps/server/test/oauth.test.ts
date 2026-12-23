@@ -20,7 +20,7 @@ it('exchanges with PKCE and uses the bearer token for user info', async () => {
   const tokens = await exchangeCode(grant, api.fetch)
   await getUserInfo(tokens.access_token, api.fetch)
   const [post, get] = api.requests
-  expect(post?.url).toBe('https://accounts.feishu.cn/oauth/v3/token')
+  expect(post?.url).toBe('https://open.feishu.cn/open-apis/authen/v2/oauth/token')
   expect(post?.method).toBe('POST')
   expect(post?.headers.get('content-type')).toBe('application/json')
   expect(await post?.json()).toEqual({

@@ -1,8 +1,8 @@
 FROM public.ecr.aws/docker/library/node:22 AS base
 WORKDIR /app
-COPY package.json package-lock.json ./
-COPY apps/server/package.json apps/server/
-COPY apps/web/package.json apps/web/
+COPY --chmod=0644 package.json package-lock.json ./
+COPY --chmod=0644 apps/server/package.json apps/server/
+COPY --chmod=0644 apps/web/package.json apps/web/
 
 FROM base AS build
 RUN npm ci --ignore-scripts
@@ -12,8 +12,8 @@ RUN npm run build
 FROM base AS runtime
 ENV NODE_ENV=production
 RUN npm ci --ignore-scripts --omit=dev && npm cache clean --force
-COPY --from=build /app/apps/server/dist apps/server/dist
-COPY --from=build /app/apps/web/dist apps/web/dist
+COPY --chmod=0755 --from=build /app/apps/server/dist apps/server/dist
+COPY --chmod=0755 --from=build /app/apps/web/dist apps/web/dist
 USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
