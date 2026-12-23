@@ -1,0 +1,5 @@
+# Copy to ~/.config/ospa-backup/config (mode 600). Use absolute paths.
+HOST='operator@ospa-server'
+DEST='/Volumes/AIMATE_WORK/ospa-backups'
+RECIPIENTS="$HOME/.config/ospa-backup/recipients.txt"
+IDENTITY="$HOME/.config/ospa-backup/identity.txt"
