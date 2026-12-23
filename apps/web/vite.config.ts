@@ -7,6 +7,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:3000',
       '/auth': 'http://localhost:3000',
+      '/cli': 'http://localhost:3000',
     },
   },
   test: { environment: 'jsdom' },

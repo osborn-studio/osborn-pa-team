@@ -1,10 +1,18 @@
 import { StrictMode } from 'react'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
+import {
+  CreateBlock, CreateGoal, CreateTask, IdempotencyKey, UpdateGoal, UpdateMember,
+  type Goal, type Me, type Member, type Task, type TeamRow,
+} from '@ospa/contract'
+import { fake, list, me, now, other, self } from './fake'
+import { today } from './dates'
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  sessionStorage.clear()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -33,42 +41,362 @@ it('同一页只跳转一次，保留公司', async () => {
   expect(replace).toHaveBeenCalledExactlyOnceWith('/auth/feishu/start?org=dingmeng')
 })
 
-it('只在登录且页面可见时轮询，过期后停止', async () => {
-  vi.useFakeTimers()
-  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-  const fetcher = vi.fn()
-    .mockResolvedValueOnce(Response.json({ name: '小王', orgName: '町萌', calendarConnected: true }))
-    .mockResolvedValueOnce(Response.json({ connection: 'connected', lastEvents: [] }))
-    .mockResolvedValueOnce(new Response(null, { status: 401 }))
-  vi.stubGlobal('fetch', fetcher)
-  await act(async () => { render(<App />) })
-  expect(fetcher).toHaveBeenCalledTimes(1)
-  visibility.mockReturnValue('visible')
-  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
-  expect(fetcher.mock.calls[1]?.[0]).toBe('/api/probe')
-  await act(async () => vi.advanceTimersByTimeAsync(2999))
-  expect(fetcher).toHaveBeenCalledTimes(2)
-  await act(async () => vi.advanceTimersByTimeAsync(1))
-  expect(screen.getByText('重新登录')).toBeTruthy()
-  await act(async () => vi.advanceTimersByTimeAsync(6000))
-  expect(fetcher).toHaveBeenCalledTimes(3)
+const base = {
+  version: 1, createdAt: now, updatedAt: now, canEdit: true,
+  note: '', doneAt: null, dueDate: null, project: null, keyResult: null, parent: null,
+  visibility: 'managers', nextBlockAt: null,
+} as const
+const goal: Goal = {
+  ...base, id: crypto.randomUUID(), ref: 'G-1', title: '渠道合作签约', bucket: 'today', owner: self,
+  importance: 50, urgency: 35, tier: 'P1', quadrant: 'important_not_urgent', score: 62,
+  status: 'open', tasks: { done: 0, total: 1 },
+}
+const task: Task = {
+  ...base, id: crypto.randomUUID(), ref: 'T-1', title: '准备合同', status: 'todo',
+  assignee: self, creator: self, subtasks: { done: 0, total: 0 }, goal: null,
+}
+const date = today()
+const slot = { start: date + 'T10:00:00+08:00', end: date + 'T11:00:00+08:00' }
+const busy = { id: crypto.randomUUID(), owner: other, ...slot, busyOnly: true }
+const member: Me = { ...me, role: 'member', canSeeMe: [other] }
+
+async function click(name: string | RegExp) {
+  fireEvent.click(await screen.findByRole('button', { name }))
+}
+function fill(label: string, value: string) {
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(label), { target: { value } })
+}
+
+it('新建目标，按选择说明可见范围，写入后刷新看板', async () => {
+  let created: CreateGoal | undefined
+  const fetcher = fake({
+    'GET /api/goals': () => created ? list({ ...goal, ...created }) : list(),
+    'POST /api/goals': body => {
+      created = CreateGoal.parse(body)
+      return { ...goal, ...created }
+    },
+  }, '#goals')
+  render(<App />)
+  await click('新建目标')
+  const dialog = screen.getByRole('dialog')
+  expect(document.activeElement).toBe(screen.getByLabelText('标题'))
+  expect(within(dialog).getByText(/周航.*可以看到/)).toBeTruthy()
+  fill('标题', '签订试点协议')
+  fill('可见范围', 'private')
+  expect(within(dialog).getByText(/其他人只能看到忙碌时间/)).toBeTruthy()
+  fill('计划时间', 'this_week')
+  await click('保存')
+  expect(await screen.findByRole('button', { name: '签订试点协议' })).toBeTruthy()
+  expect(created).toMatchObject({ title: '签订试点协议', visibility: 'private', bucket: 'this_week' })
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')
+  IdempotencyKey.parse(new Headers(post?.[1]?.headers).get('Idempotency-Key'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/api/me', '/api/goals', '/api/goals', '/api/goals'])
 })
 
-it('展示推送延迟，订阅成功后可退出', async () => {
-  const fetcher = vi.fn()
-    .mockResolvedValueOnce(Response.json({ name: '<b>小王</b>', orgName: '町萌', calendarConnected: true }))
-    .mockResolvedValueOnce(Response.json({ connection: 'connected', lastEvents: [{
-      changeType: 'update', receivedAt: '2026-12-23T10:00:01.250Z', feishuCreatedAt: '2026-12-23T10:00:00Z',
-    }] }))
-    .mockResolvedValue(new Response(null, { status: 204 }))
-  vi.stubGlobal('fetch', fetcher)
+it('创建任务失败保留输入，再次保存沿用同一操作号', async () => {
+  const keys: string[] = []
+  let created: CreateTask | undefined
+  fake({
+    'GET /api/tasks': () => created ? list({ ...task, title: created.title }) : list(),
+    'POST /api/tasks': (body, _, init) => {
+      keys.push(IdempotencyKey.parse(new Headers(init.headers).get('Idempotency-Key')))
+      if (keys.length === 1) return Response.json({ error: { code: 'internal', message: '保存失败' } }, { status: 500 })
+      created = CreateTask.parse(body)
+      return { ...task, title: created.title }
+    },
+  }, '#tasks')
   render(<App />)
-  expect(await screen.findByText('延迟 1.25 秒')).toBeTruthy()
-  expect(screen.getByText('<b>小王</b>')).toBeTruthy()
-  await act(async () => screen.getByText('开始订阅').click())
-  expect(fetcher).toHaveBeenLastCalledWith('/api/probe/subscribe', { method: 'POST' })
-  expect(screen.getByText('订阅成功')).toBeTruthy()
-  await act(async () => screen.getByText('退出').click())
-  expect(fetcher).toHaveBeenLastCalledWith('/auth/logout', { method: 'POST' })
-  expect(screen.getByText('重新登录')).toBeTruthy()
+  await click('新建任务')
+  fill('标题', '整理报价')
+  fill('备注', '先找供应商')
+  await click('保存')
+  expect((await screen.findByRole('alert')).textContent).toContain('保存失败')
+  expect(screen.getByDisplayValue('整理报价')).toBeTruthy()
+  expect(screen.getByDisplayValue('先找供应商')).toBeTruthy()
+  await click('保存')
+  expect(await screen.findByRole('button', { name: '整理报价' })).toBeTruthy()
+  expect(created).toMatchObject({ title: '整理报价', assigneeId: self.id, note: '先找供应商' })
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
+})
+
+it('弹窗焦点循环，退出时可以放弃或继续编辑', async () => {
+  fake({}, '#goals')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  render(<App />)
+  await click('新建目标')
+  fill('标题', '草稿')
+  const save = screen.getByRole('button', { name: '保存' })
+  save.focus()
+  fireEvent.keyDown(save, { key: 'Tab' })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '关闭' }))
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.getByDisplayValue('草稿')).toBeTruthy()
+  await click('关闭')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(confirm).toHaveBeenCalledTimes(2)
+})
+
+it.each(['保留我的修改', '采用最新内容'])('保存冲突并列显示两个版本，选择%s', async choice => {
+  const latest = { ...goal, version: 2, title: '同事刚改的标题' }
+  const changes: UpdateGoal[] = []
+  let current = goal
+  fake({
+    'GET /api/goals': () => list(current),
+    ['PATCH /api/goals/' + goal.id]: body => {
+      const change = UpdateGoal.parse(body)
+      changes.push(change)
+      current = latest
+      if (change.version === 1) return Response.json({ error: { message: '版本已更新', code: 'conflict', current } }, { status: 409 })
+      return current = { ...current, title: change.title!, version: 3 }
+    },
+  }, '#goals')
+  render(<App />)
+  await click(goal.title)
+  fill('标题', '我写的标题')
+  await click('保存')
+  const dialog = within(await screen.findByRole('dialog', { name: '保存冲突' }))
+  expect(dialog.getByText(latest.title)).toBeTruthy()
+  expect(dialog.getByText('我写的标题')).toBeTruthy()
+  await click(choice)
+  const keep = choice === '保留我的修改'
+  expect(await screen.findByRole('button', { name: keep ? '我写的标题' : latest.title })).toBeTruthy()
+  expect(changes.map(c => c.version)).toEqual(keep ? [1, 2] : [1])
+})
+
+it('按按钮把任务排进日历，上海时间和重叠提示正确', async () => {
+  let saved: CreateBlock | undefined
+  fake({
+    'GET /api/tasks': () => list(task),
+    'POST /api/blocks': body => {
+      saved = CreateBlock.parse(body)
+      return { id: crypto.randomUUID(), version: 1, createdAt: now, updatedAt: now, canEdit: true,
+        owner: self, title: task.title, ...slot, status: 'planned', visibility: task.visibility, task: null, goal: null,
+        source: 'app', sync: 'pending', busyOnly: false, overlaps: [busy] }
+    },
+  }, '#tasks')
+  render(<App />)
+  await click('排期')
+  fill('开始时间', date + 'T10:00')
+  fill('结束时间', date + 'T11:00')
+  await click('保存')
+  expect(await screen.findByText(/与另外 1 段安排重叠/)).toBeTruthy()
+  expect(saved).toMatchObject({ taskId: task.id, visibility: 'managers', ...slot })
+})
+
+const colleague: Member = { ...other, active: true, lastActiveAt: null, role: 'manager' }
+function row(name: string, needs: 'stale' | 'overdue' | 'risk' | 'none'): TeamRow {
+  return {
+    member: { ...colleague, name, id: name === other.name ? other.id : crypto.randomUUID() },
+    goals: { open: 1, done: 0 }, tasks: { open: 2, overdue: Number(needs === 'overdue'), done: 0, due: 0 },
+    okr: { progress: 0.2, keyResults: 1, stale: Number(needs === 'stale'), atRisk: Number(needs === 'risk') },
+    plannedMinutes: 0, busyMinutes: 60,
+  }
+}
+const team = {
+  from: date, to: date, period: '2026Q4',
+  members: [row('陈一', 'none'), row(other.name, 'risk'), row('李文', 'stale'), row('苏南', 'overdue')],
+}
+
+it('团队将风险、逾期、未更新排在前面，点姓名复用四个页面且私人安排只显示忙碌', async () => {
+  const fetcher = fake({
+    'GET /api/team': () => team, 'GET /api/blocks': () => list(busy),
+    'GET /api/goals': () => list({ ...goal, owner: other, canEdit: false }),
+    'GET /api/tasks': () => list({ ...task, assignee: other, canEdit: false }),
+  }, '#team')
+  render(<App />)
+  const table = within(await screen.findByRole('table'))
+  expect(table.getAllByRole('button').map(b => b.textContent)).toEqual(['李文', '苏南', '周航', '陈一'])
+  await click(other.name)
+  await click(/^忙碌/)
+  const details = within(screen.getByRole('dialog'))
+  expect(details.getByText(/私人安排/)).toBeTruthy()
+  expect(details.queryByText('保存')).toBeNull()
+  await click('关闭')
+  const paths = fetcher.mock.calls.map(([path]) => new URL(path, location.href))
+  for (const [resource, filter] of [['blocks', 'user'], ['objectives', 'owner'], ['goals', 'owner'], ['tasks', 'assignee']] as const) {
+    expect(paths.find(u => u.pathname === '/api/' + resource)?.searchParams.get(filter)).toBe(other.id)
+  }
+  await click(goal.title)
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+  await click('关闭')
+  await click('指派任务')
+  expect((screen.getByLabelText('负责人') as HTMLSelectElement).value).toBe(other.id)
+})
+
+it('成员在同事页面和设置中没有管理入口', async () => {
+  const fetcher = fake({ 'GET /api/team': () => team }, '#team/' + other.id, member)
+  render(<App />)
+  await screen.findByRole('heading', { name: other.name })
+  expect(screen.queryByText('指派任务')).toBeNull()
+  await click('设置')
+  await screen.findByText('命令行登录')
+  expect(screen.queryByText('成员管理')).toBeNull()
+  expect(fetcher.mock.calls.some(([path]) => path === '/api/members')).toBe(false)
+  expect(screen.getByText(/curl -fsSLo/).textContent).toContain(location.origin + '/cli/ospa.mjs && chmod +x ~/.local/bin/ospa\nospa login')
+})
+
+it.each(['允许', '拒绝'])('命令行确认码和设备名称核对后可%s登录', async label => {
+  const code = 'ABCD-EFGH'
+  const path = '/api/cli/login/' + code
+  const post = vi.fn(() => undefined)
+  const fetcher = fake({
+    ['GET ' + path]: () => ({ name: '办公室电脑', userCode: code, expiresAt: new Date(Date.now() + 60000).toISOString() }),
+    ['POST ' + path + (label === '允许' ? '/approve' : '/deny')]: post,
+  }, '?cli=' + code)
+  render(<App />)
+  await screen.findByText(/办公室电脑/)
+  expect(screen.getByText(code)).toBeTruthy()
+  expect(post).not.toHaveBeenCalled()
+  await click(label)
+  await screen.findByText('已' + label + '登录')
+  expect(post).toHaveBeenCalledOnce()
+  expect(fetcher.mock.calls.some(([path]) => path === '/api/today')).toBe(false)
+})
+
+it('可见时刷新今日，隐藏时不刷新，首次登录提示按账号记住', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const load = vi.fn(() => ({ date, goals: [], blocks: [], focus: goal, dueTasks: [], reviews: [], freeSlots: [] }))
+  fake({ 'GET /api/today': load })
+  render(<App />)
+  await click('知道了')
+  expect(load).toHaveBeenCalledTimes(1)
+  visibility.mockReturnValue('hidden')
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(load).toHaveBeenCalledTimes(1)
+  visibility.mockReturnValue('visible')
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(load).toHaveBeenCalledTimes(2)
+  cleanup()
+  render(<App />)
+  await screen.findByText(goal.title)
+  expect(screen.queryByText('知道了')).toBeNull()
+})
+
+it('负责人可以调整角色、订阅日历并撤销命令行登录', async () => {
+  const id = crypto.randomUUID()
+  const patch = vi.fn((body: unknown) => ({ ...colleague, ...UpdateMember.parse(body) }))
+  const revoke = vi.fn(() => undefined)
+  fake({
+    'GET /api/members': () => list(colleague),
+    ['PATCH /api/members/' + other.id]: patch,
+    'GET /api/cli/tokens': () => list({ id, name: '测试电脑', createdAt: now, lastUsedAt: null, expiresAt: now }),
+    ['DELETE /api/cli/tokens/' + id]: revoke,
+    'POST /api/probe/subscribe': () => new Response(null, { status: 204 }),
+  }, '#settings')
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  render(<App />)
+  await click('设为成员')
+  await waitFor(() => expect(patch).toHaveBeenCalledOnce())
+  expect(patch.mock.calls[0]?.[0]).toEqual({ role: 'member' })
+  await click('开始订阅')
+  expect(await screen.findByText('订阅成功')).toBeTruthy()
+  await click('撤销登录')
+  await screen.findByText('已撤销登录')
+  expect(revoke).toHaveBeenCalledOnce()
+})
+
+it('移动菜单和拖动都用当前版本更新目标的计划时间', async () => {
+  let active = goal
+  const changes: UpdateGoal[] = []
+  fake({
+    'GET /api/goals': () => list(active),
+    ['PATCH /api/goals/' + goal.id]: body => {
+      const change = UpdateGoal.parse(body)
+      changes.push(change)
+      return active = { ...active, bucket: change.bucket!, version: active.version + 1 }
+    },
+  }, '#goals')
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText(/移动「渠道合作签约」到/), { target: { value: 'this_week' } })
+  const week = screen.getByRole('heading', { name: /本周/ }).parentElement!
+  const card = await within(week).findByText(goal.title)
+  const inbox = screen.getByRole('heading', { name: /收件箱/ }).parentElement!
+  fireEvent.dragStart(card)
+  fireEvent.dragOver(inbox)
+  fireEvent.drop(inbox)
+  await within(inbox).findByText(goal.title)
+  expect(changes).toEqual([{ bucket: 'this_week', version: 1 }, { bucket: 'inbox', version: 2 }])
+})
+
+it('日历支持拖入待办和移动已有安排，飞书会议保持只读', async () => {
+  const id = crypto.randomUUID()
+  const base = { id, owner: self, ...slot, busyOnly: false, status: 'planned', canEdit: true, title: task.title,
+    goal: null, task: null, version: 1, createdAt: now, updatedAt: now, visibility: task.visibility, source: 'app', sync: 'pending' }
+  const meeting = { ...base, id: crypto.randomUUID(), title: '外部会议', source: 'feishu' }
+  const post = vi.fn(() => ({ ...base, overlaps: [] }))
+  const move = vi.fn(() => ({ ...base, version: 2, overlaps: [] }))
+  fake({
+    'GET /api/tasks': () => list(task),
+    'GET /api/blocks': () => list(base, meeting),
+    'POST /api/blocks': post,
+    ['PATCH /api/blocks/' + id]: move,
+  }, '#cal')
+  render(<App />)
+  const block = await screen.findByRole('button', { name: /^准备合同/ })
+  const target = block.parentElement!
+  const pending = await screen.findByRole('button', { name: '排期 准备合同' })
+  fireEvent.dragStart(pending)
+  fireEvent.dragOver(target)
+  fireEvent.drop(target)
+  await screen.findByText('已排期')
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ taskId: task.id }), expect.any(URL), expect.anything())
+  fireEvent.dragStart(block)
+  fireEvent.drop(target)
+  await screen.findByText('已调整时间')
+  expect(move).toHaveBeenCalledWith(expect.objectContaining({ version: 1 }), expect.any(URL), expect.anything())
+  await click(/^外部会议/)
+  expect(screen.getByText(/请在飞书中改期/)).toBeTruthy()
+  expect(screen.queryByText('保存')).toBeNull()
+})
+
+it('分页列表在重新可见时更新，保留正在编辑的表单', async () => {
+  const later = { ...task, id: crypto.randomUUID(), ref: 'T-2', title: '第二页任务' }
+  const load = vi.fn((_: unknown, url: URL) => url.searchParams.get('cursor') === 'next'
+    ? list(later) : { items: [task], nextCursor: 'next' })
+  fake({ 'GET /api/tasks': load }, '#tasks')
+  render(<App />)
+  await click(later.title)
+  fill('标题', '还没保存')
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(load).toHaveBeenCalledTimes(4)
+  expect(screen.getByDisplayValue('还没保存')).toBeTruthy()
+})
+
+it('飞书日历授权后回到设置页，能看到连接结果', async () => {
+  sessionStorage.setItem('ospa.calendar', 'pending')
+  fake({}, '')
+  render(<App />)
+  expect(await screen.findByText('已连接')).toBeTruthy()
+  expect(location.hash).toBe('#settings')
+  expect(screen.getByText('开始订阅')).toBeTruthy()
+  expect(sessionStorage.getItem('ospa.calendar')).toBeNull()
+})
+
+it('无效或已过期的命令行请求不能批准', async () => {
+  fake({
+    'GET /api/cli/login/ABCD-EFGH': () => ({
+      userCode: 'ABCD-EFGH', name: '旧电脑', expiresAt: new Date(Date.now() - 60000).toISOString(),
+    }),
+  }, '?cli=ABCD-EFGH')
+  render(<App />)
+  await screen.findByText(/重新运行 ospa login/)
+  expect(screen.queryByRole('button', { name: '允许' })).toBeNull()
+})
+
+it('今日跨午夜、重叠安排只算当日一次，私人时间不显示内容', async () => {
+  fake({
+    'GET /api/today': () => ({
+      date: '2026-12-23', goals: [], focus: null, dueTasks: [], reviews: [], freeSlots: [],
+      blocks: [
+        { ...busy, start: '2026-12-23T00:30:00+08:00', end: '2026-12-23T02:00:00+08:00' },
+        { ...busy, id: crypto.randomUUID(), start: '2026-12-22T23:00:00+08:00', end: '2026-12-23T01:00:00+08:00' },
+      ],
+    }),
+  })
+  render(<App />)
+  expect(await screen.findByText(/安排了 2 小时/)).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: '忙碌' })).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: '完成' })).toBeNull()
 })

@@ -1,0 +1,328 @@
+import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { BlockStatus, type Block, type FreeSlot, type Goal, type Task, type Visibility } from '@ospa/contract'
+import { useLoad } from './api'
+import { addDays, buckets, dateLabel, monday, monthDay, shanghai, time, today, weekday } from './dates'
+import { Dialog, Editor, Empty, Load, Segments, useWrite, VisibilityPicker } from './ui'
+
+type Work = Goal | Task
+type VisibleBlock = Extract<Block, { busyOnly: false }>
+type Appointment = { item?: Work, block?: Block, slot?: FreeSlot }
+
+const hour = 3_600_000
+const pixels = 54
+const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+
+function span(start: number, length = hour) {
+  return { start: shanghai(start) + ':00+08:00', end: shanghai(start + length) + ':00+08:00' }
+}
+
+function defaultSlot(date = today()) {
+  const nine = Date.parse(date + 'T09:00:00+08:00')
+  return span(date === today() ? Math.max(nine, Math.ceil(Date.now() / hour) * hour) : nine)
+}
+
+function titleOf(block: Block) {
+  return block.busyOnly ? '忙碌' : block.title || block.task?.title || block.goal?.title || '未命名安排'
+}
+
+function editable(block: Block): block is VisibleBlock & { canEdit: true, source: 'app' } {
+  return !block.busyOnly && block.canEdit && block.source === 'app'
+}
+
+function link(item?: Work) {
+  if (!item) return {}
+  return 'bucket' in item ? { goalId: item.id } : { taskId: item.id }
+}
+
+function ScheduleDialog({ item, block, slot, close }: Appointment & { close: () => void }) {
+  const [visibility, setVisibility] = useState<Visibility>(block?.visibility ?? item?.visibility ?? 'managers')
+  if (block && !editable(block)) {
+    return <Dialog title={titleOf(block)} onClose={close}>
+      <p>{shanghai(block.start).replace('T', ' ')} 至 {shanghai(block.end).replace('T', ' ')}（上海时间）</p>
+      <p className="meta">{block.busyOnly ? '私人安排，只显示忙碌时间。' :
+        block.source === 'feishu' ? '飞书会议，请在飞书中改期。' : '只有本人可以修改这段安排。'}</p>
+    </Dialog>
+  }
+  const { start, end } = slot ?? block ?? defaultSlot()
+  const related = item ?? block?.goal ?? block?.task
+  return <Editor title={block ? '编辑安排' : item ? '排期' : '新建安排'} onClose={close}
+    onDelete={block && (save => save('DELETE /api/blocks/:id', {
+      params: { id: block.id }, query: { version: block.version },
+    }, '已删除安排'))}
+    onSave={(form, save) => {
+      const fields = {
+        title: String(form.get('title')).trim(),
+        start: form.get('start') + ':00+08:00',
+        end: form.get('end') + ':00+08:00',
+        visibility,
+      }
+      if (!fields.title) throw new Error('请填写安排的标题。')
+      const duration = Date.parse(fields.end) - Date.parse(fields.start)
+      if (duration <= 0 || duration > 24 * hour) throw new Error('结束时间需晚于开始时间，时长不能超过 24 小时。')
+      return block ? save('PATCH /api/blocks/:id', {
+        params: { id: block.id },
+        body: { ...fields, version: block.version, status: BlockStatus.parse(form.get('status')) },
+      }, '安排已更新') : save('POST /api/blocks', { body: { ...fields, ...link(item) } }, '已排期')
+    }}>
+    {related && <div className="meta">关联{related.ref.startsWith('T') ? '任务' : '目标'} · {related.title}</div>}
+    <label>标题<input name="title" required maxLength={200} defaultValue={block ? titleOf(block) : item?.title} /></label>
+    <div className="pair">
+      <label>开始时间<input type="datetime-local" name="start" required defaultValue={shanghai(start)} /></label>
+      <label>结束时间<input type="datetime-local" name="end" required defaultValue={shanghai(end)} /></label>
+    </div>
+    <div className="meta">按上海时间排期，最长 24 小时。无权查看内容的同事只能看到忙碌时间。</div>
+    {block && <label>状态<select name="status" defaultValue={block.status}>
+      <option value="planned">已安排</option><option value="done">已完成</option><option value="cancelled">已取消</option>
+    </select></label>}
+    <VisibilityPicker value={visibility} onChange={setVisibility}
+      project={!!item?.project || item?.visibility === 'project' || block?.visibility === 'project'} />
+  </Editor>
+}
+
+export function ScheduleButton({ item, slot, label = '排期', className = 'btn text' }:
+  { item?: Work, slot?: FreeSlot, label?: string, className?: string }) {
+  const [draft, setDraft] = useState<Appointment>()
+  const { save, busy, feedback } = useWrite()
+  return <>
+    <button type="button" className={className} disabled={busy} onClick={() => item && slot
+      ? save('POST /api/blocks', { body: { ...slot, ...link(item) } }, '已排期')
+      : setDraft({ item, slot: slot ?? defaultSlot() })}>{busy ? '排期中…' : label}</button>
+    {feedback}
+    {draft && <ScheduleDialog {...draft} close={() => setDraft(undefined)} />}
+  </>
+}
+
+export function BlockButton({ block }: { block: Block }) {
+  const [draft, setDraft] = useState<Block>()
+  return <>
+    <button type="button" className="who" onClick={() => setDraft(block)}>{titleOf(block)}</button>
+    {draft && <ScheduleDialog block={draft} close={() => setDraft(undefined)} />}
+  </>
+}
+
+function Backlog({ onDrag, onSelect, mobile }: {
+  onDrag: (event: DragEvent, item: Work) => void, onSelect: (item: Work) => void, mobile: boolean,
+}) {
+  const goals = useLoad('GET /api/goals')
+  const tasks = useLoad('GET /api/tasks')
+  const [expanded, setExpanded] = useState(false)
+  const items = [...goals.data?.items ?? [], ...tasks.data?.items ?? []].filter(item => !item.nextBlockAt)
+  return <aside className="panel">
+    <h3>{mobile ? '选择要排期的事项' : '拖进日历来排期'}</h3>
+    <Load state={goals} /><Load state={tasks} />
+    {!items.length && goals.data && tasks.data && <Empty>没有待排期的事项。新建目标或任务后就能在这里排期。</Empty>}
+    {(expanded ? items : items.slice(0, 3)).map(item =>
+      <button className="drag" key={item.id} draggable onDragStart={e => onDrag(e, item)} onClick={() => onSelect(item)}
+        aria-label={'排期 ' + item.title}>
+        <b>{item.title}</b>
+        <span className="meta">{'bucket' in item ? '目标 · ' + buckets[item.bucket]
+          : '任务 · ' + (item.dueDate ? dateLabel(item.dueDate) + '到期' : '未定截止日期')}</span>
+      </button>)}
+    {items.length > 3 && <button className="btn text" onClick={() => setExpanded(!expanded)}>
+      {expanded ? '收起' : '显示全部 ' + items.length + ' 项'}
+    </button>}
+  </aside>
+}
+
+function monthStart(date: string, offset: number) {
+  const d = new Date(date.slice(0, 7) + '-01')
+  d.setUTCMonth(d.getUTCMonth() + offset)
+  return d.toISOString().slice(0, 10)
+}
+
+function calendarDays(date: string, view: string) {
+  if (view === '日') return [date]
+  const from = view === '月' ? monthStart(date, 0) : view === '3 天' ? addDays(date, -1) : monday(date)
+  const count = view === '月' ? Number(addDays(monthStart(date, 1), -1).slice(8)) : view === '3 天' ? 3 : 7
+  return Array.from({ length: count }, (_, i) => addDays(from, i))
+}
+
+// Split overnight blocks at Shanghai midnight. Adjacent short blocks also need separate 40px hit areas.
+function dayLayout(date: string, blocks: Block[]) {
+  const midnight = Date.parse(date + 'T00:00:00+08:00')
+  const events = blocks.filter(b => Date.parse(b.end) > midnight && Date.parse(b.start) < midnight + 24 * hour)
+    .map(block => {
+      const start = Math.max(0, (Date.parse(block.start) - midnight) / hour)
+      const end = Math.min(24, (Date.parse(block.end) - midnight) / hour)
+      return { block, top: start * pixels, height: Math.max((end - start) * pixels, 40), lane: 0, width: 1 }
+    }).sort((a, b) => a.top - b.top)
+  let lanes: number[] = []
+  let group = 0
+  for (const [index, event] of events.entries()) {
+    if (lanes.every(end => end <= event.top)) {
+      lanes = []
+      group = index
+    }
+    const free = lanes.findIndex(end => end <= event.top)
+    event.lane = free < 0 ? lanes.length : free
+    lanes[event.lane] = event.top + event.height
+    for (let i = group; i <= index; i++) events[i]!.width = lanes.length
+  }
+  return { date, midnight, events }
+}
+
+function Month({ days, select }: { days: ReturnType<typeof dayLayout>[], select: (date: string) => void }) {
+  return <div className="panel month">
+    {weekdays.map(day => <div className="meta" key={day}>{day}</div>)}
+    {days.map(({ date, events }, i) => <button key={date} aria-current={date === today() ? 'date' : undefined}
+      style={i === 0 ? { gridColumnStart: (new Date(date).getUTCDay() + 6) % 7 + 1 } : undefined}
+      onClick={() => select(date)}>
+      {Number(date.slice(8))}
+      {!!events.length && <span className="meta">{events.length} 项</span>}
+    </button>)}
+  </div>
+}
+
+function eventStyle(block: Block) {
+  if (block.busyOnly) return 'busy'
+  if (block.source === 'feishu') return 'meet'
+  if (block.sync === 'failed') return 'failed'
+  return block.sync === 'pending' ? 'wait' : 'mine'
+}
+
+function eventTime(block: Block) {
+  const range = time(block.start) + '–' + time(block.end)
+  if (block.busyOnly) return range
+  if (block.status === 'done') return range + ' · 已完成'
+  if (block.sync === 'failed') return range + ' · 同步失败'
+  if (block.sync === 'pending') return range + ' · 待同步到飞书'
+  return range
+}
+
+function Timeline({ days, select, compact, mobile }: {
+  days: ReturnType<typeof dayLayout>[], select: (draft: Appointment) => void, compact: boolean, mobile: boolean,
+}) {
+  const { save, busy, feedback } = useWrite()
+  const drag = useRef<Work | VisibleBlock | null>(null)
+  const [preview, setPreview] = useState<number>()
+  const [showItems, setShowItems] = useState(false)
+  const events = days.flatMap(day => day.events)
+  const first = Math.floor(Math.min(8, ...events.map(event => event.top / pixels)))
+  const last = Math.ceil(Math.max(18, ...events.map(event => (event.top + event.height) / pixels)))
+  const columns = days.map(day => 'minmax(' + Math.max(104, ...day.events.map(e => 52 * e.width)) + 'px, 1fr)')
+
+  function startDrag(e: DragEvent, item: Work | VisibleBlock) {
+    drag.current = item
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData('text/plain', item.id)
+    }
+  }
+
+  function dropTime(e: DragEvent, midnight: number) {
+    const y = (e.clientY ?? 0) - e.currentTarget.getBoundingClientRect().top
+    return midnight + Math.max(0, Math.min(23.75, first + Math.round(y / pixels * 4) / 4)) * hour
+  }
+
+  function drop(e: DragEvent, midnight: number) {
+    const item = drag.current
+    if (!item || busy) return
+    e.preventDefault()
+    const start = dropTime(e, midnight)
+    drag.current = null
+    setPreview(undefined)
+    if ('busyOnly' in item) {
+      void save('PATCH /api/blocks/:id', {
+        params: { id: item.id }, body: { ...span(start, Date.parse(item.end) - Date.parse(item.start)), version: item.version },
+      }, '已调整时间')
+    } else {
+      void save('POST /api/blocks', { body: { ...span(start), ...link(item) } }, '已排期')
+    }
+  }
+
+  return <div className={compact ? '' : 'calwrap'} onDragEnd={() => { drag.current = null; setPreview(undefined) }}>
+    <div>
+      {feedback}
+      {busy && <p role="status">正在保存安排…</p>}
+      {!events.length && <Empty>{compact ? '这段时间没有可见安排，可以切换日期查看。' : '这段时间还没有安排。点「新建安排」排一段时间。'}</Empty>}
+      <div className="panel cal"><div className="calgrid" style={{ gridTemplateColumns: '48px ' + columns.join(' ') }}>
+        <div className="dh" />
+        {days.map(({ date }) => <div key={date} className={date === today() ? 'dh now' : 'dh'}>
+          {weekday(date)} {Number(date.slice(8))}</div>)}
+        <div className="hours" style={{ height: (last - first) * pixels }}>
+          {Array.from({ length: last - first - 1 }, (_, i) =>
+            <span key={i} style={{ top: (i + 1) * pixels }}>{String(first + i + 1).padStart(2, '0')}:00</span>)}
+        </div>
+        {days.map(({ date, midnight, events }) => <div key={date} className="day"
+          onDragOver={e => {
+            if (!drag.current || busy) return
+            e.preventDefault()
+            setPreview(dropTime(e, midnight))
+          }}
+          onDrop={e => drop(e, midnight)}>
+          {events.map(({ block, top, height, lane, width }) =>
+            <button key={block.id} className={'ev ' + eventStyle(block)} disabled={busy}
+              draggable={!busy && editable(block)} onDragStart={e => editable(block) && startDrag(e, block)}
+              title={titleOf(block) + ' · ' + eventTime(block)}
+              style={{ top: top - first * pixels, height, left: 'calc(' + lane / width * 100 + '% + 4px)', width: 'calc(' + 100 / width + '% - 8px)' }}
+              onClick={() => select({ block })}>{titleOf(block)}<i>{eventTime(block)}</i>
+            </button>)}
+          {preview !== undefined && preview >= midnight && preview < midnight + 24 * hour &&
+          <div className="drop-at" style={{ top: ((preview - midnight) / hour - first) * pixels }}>
+            {shanghai(preview).slice(11)}
+          </div>}
+        </div>)}
+      </div></div>
+      <div className="legend">
+        <span className="app-key">{compact ? '已安排的时间' : '我排的时间'}</span>
+        <span className="meet-key">飞书会议，只读</span>
+        {!compact && <span className="pending-key">还没同步到飞书</span>}
+        {compact && <span className="busy-key">忙碌，内容不可见</span>}
+      </div>
+    </div>
+    {!compact && (mobile && !showItems
+      ? <button className="btn" onClick={() => setShowItems(true)}>为目标或任务排期</button>
+      : <Backlog mobile={mobile} onDrag={startDrag} onSelect={item => select({
+        item, slot: defaultSlot(days.find(day => day.date === today())?.date ?? days[0]?.date),
+      })} />)}
+  </div>
+}
+
+export function Calendar({ user }: { user?: string }) {
+  const [date, setDate] = useState(today)
+  const [screen] = useState(() => window.matchMedia?.('(max-width:760px)'))
+  const [mobile, setMobile] = useState(screen?.matches ?? false)
+  const [view, setView] = useState(mobile ? '日' : user ? '3 天' : '周')
+  const [draft, setDraft] = useState<Appointment>()
+  useEffect(() => {
+    function resize(event: MediaQueryListEvent) {
+      setMobile(event.matches)
+      if (event.matches) setView('日')
+    }
+    screen?.addEventListener?.('change', resize)
+    return () => screen?.removeEventListener?.('change', resize)
+  }, [screen])
+  const dates = calendarDays(date, view)
+  const blocks = useLoad('GET /api/blocks', { query: { from: dates[0]!, to: dates.at(-1)!, user } })
+  const items = blocks.data?.items.filter(block => block.status !== 'cancelled') ?? []
+  let days = dates.map(d => dayLayout(d, items))
+  if (view === '周' && !user && days.slice(5).every(d => d.date !== date && !d.events.length)) days = days.slice(0, 5)
+  const from = days[0]!.date
+  const to = days.at(-1)!.date
+  const heading = view === '月' ? date.slice(0, 4) + ' 年 ' + Number(date.slice(5, 7)) + ' 月'
+    : monthDay(from) + (view === '日' ? '，' + weekday(date) : ' – ' +
+      (from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) + ' 日' : monthDay(to)))
+  const step = view === '周' ? 7 : view === '3 天' ? 3 : 1
+  function move(direction: number) {
+    setDate(view === '月' ? monthStart(date, direction) : addDays(date, step * direction))
+  }
+  return <section className="calendar" aria-label="日历">
+    <header>
+      <h2>{heading}</h2>
+      <div className="end">
+        <Segments options={['日', user ? '3 天' : '周', '月']} value={view} onChange={setView} />
+        <div className="seg">
+          <button aria-label={view === '3 天' ? '前 3 天' : '上一' + view} onClick={() => move(-1)}>‹</button>
+          <button onClick={() => setDate(today())}>今天</button>
+          <button aria-label={view === '3 天' ? '后 3 天' : '下一' + view} onClick={() => move(1)}>›</button>
+        </div>
+        {!user && <ScheduleButton label="新建安排" className="btn primary" slot={defaultSlot(date)} />}
+      </div>
+    </header>
+    <Load state={blocks} />
+    {blocks.data && (view === '月'
+      ? <Month days={days} select={day => { setDate(day); setView('日') }} />
+      : <Timeline days={days} compact={!!user} mobile={mobile} select={setDraft} />)}
+    {draft && <ScheduleDialog {...draft} close={() => setDraft(undefined)} />}
+  </section>
+}

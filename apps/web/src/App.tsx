@@ -1,130 +1,153 @@
 import { useEffect, useState } from 'react'
-import * as api from './api'
+import { UserCode, type Me } from '@ospa/contract'
+import { loginUrl, message, request, RequestError } from './api'
+import { Account, Notify } from './ui'
+import { Today } from './Today'
+import { Calendar } from './Calendar'
+import { Okr } from './Okr'
+import { Goals, Tasks } from './Work'
+import { Projects } from './Projects'
+import { Team } from './Team'
+import { Approval, Settings, VisibilityGuide } from './Settings'
 
-const status = { connected: '已连接', connecting: '连接中', down: '已断开' }
-const changes: Record<string, string> = {
-  create: '新增日程', update: '修改日程', delete: '删除日程',
+const pages = {
+  today: '今日', cal: '日历', okr: 'OKR', goals: '目标', tasks: '任务', projects: '项目', team: '团队', settings: '设置',
 }
+const desktop = ['okr', 'projects', 'team', 'settings']
+const routes = [...Object.keys(pages), 'more']
+const pageTitle = (page: string) => page === 'more' ? '更多' : pages[page as keyof typeof pages]
 
-function Events({ lastEvents }: Pick<api.Probe, 'lastEvents'>) {
-  if (!lastEvents.length) return <p>暂无推送，试试修改日程。</p>
-  return <ol>{lastEvents.map((event, index) => {
-    const { received, delay, kind } = event
-    return <li key={index}>
-      <div>{Object.hasOwn(changes, kind) ? changes[kind] : '日程变更'}
-        {Number.isFinite(received.getTime()) && <small>{received.toLocaleString('zh-CN', { hour12: false })}</small>}
-      </div>
-      {Number.isFinite(delay) ? '延迟 ' + delay.toFixed(2) + ' 秒' : '延迟未知'}
-    </li>
-  })}</ol>
-}
-
-function Dashboard({ user, signOut }: { user: api.User, signOut: () => void }) {
-  const [data, setData] = useState<api.Probe>()
-  const [offline, setOffline] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-
-  useEffect(() => {
-    let timer: number | undefined
-    let active: AbortController | undefined
-    async function poll() {
-      if (document.visibilityState !== 'visible' || active) return
-      const controller = active = new AbortController()
-      try {
-        const result = await api.probe(controller.signal)
-        if (controller.signal.aborted) return
-        if (!result) return signOut()
-        setData(result)
-        setOffline(false)
-      } catch {
-        if (!controller.signal.aborted) setOffline(true)
-      } finally {
-        if (active === controller) active = undefined
-      }
-    }
-    function stop() {
-      window.clearInterval(timer)
-      active?.abort()
-      active = undefined
-    }
-    function refresh() {
-      stop()
-      if (document.visibilityState === 'visible') {
-        void poll()
-        timer = window.setInterval(poll, 3000)
-      }
-    }
-    refresh()
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [signOut])
-
-  async function act(action: 'subscribe' | 'logout') {
-    setBusy(true)
-    setMessage('')
-    try {
-      if (!await api[action]() || action === 'logout') return signOut()
-      setMessage('订阅成功')
-    } catch {
-      setMessage('操作失败，请重试。')
-    } finally {
-      setBusy(false)
-    }
+function Page({ name, id }: { name: string, id?: string }) {
+  switch (name) {
+    case 'cal': return <Calendar />
+    case 'okr': return <Okr />
+    case 'goals': return <Goals />
+    case 'tasks': return <Tasks />
+    case 'projects': return <Projects />
+    case 'team': return <Team id={id} />
+    case 'settings': return <Settings />
+    case 'more': return <>
+      <header><h2>更多</h2></header>
+      <div className="panel">{desktop.map(p => <div className="row" key={p}>
+        <button className="btn text" onClick={() => { location.hash = p }}>{pageTitle(p)}</button>
+      </div>)}</div>
+    </>
+    default: return <Today />
   }
+}
 
-  return <>
-    <header>
-      {user.avatarUrl && <img src={user.avatarUrl} alt="" />}
-      <div><strong>{user.name}</strong><small>{user.orgName}</small></div>
-      <button className="quiet" disabled={busy} onClick={() => act('logout')}>退出</button>
-    </header>
-    <section>
-      <h1>日历推送</h1>
-      <p>飞书连接　{offline ? '获取失败，正在重试' : data ? status[data.connection] : '检查中'}</p>
-      <p>个人日历　{user.calendarConnected ? '已授权' : '未授权'}</p>
-      <div className="actions">
-        <a href={api.calendarUrl}>连接日历</a>
-        <button disabled={!user.calendarConnected || busy} onClick={() => act('subscribe')}>开始订阅</button>
-      </div>
-      {message && <p role="status">{message}</p>}
-    </section>
-    <section><h2>最近推送</h2>{data && <Events lastEvents={data.lastEvents} />}</section>
-  </>
+function Shell({ me }: { me: Me }) {
+  const [hash, setHash] = useState(location.hash)
+  const [page, id] = hash.slice(1).split('/')
+  const current = page && routes.includes(page) ? page : 'today'
+  const key = 'ospa.visibility.' + me.id
+  const [welcome, setWelcome] = useState(() => !localStorage.getItem(key))
+  useEffect(() => {
+    function navigate() {
+      setHash(location.hash)
+      document.documentElement.scrollTop = 0
+    }
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [])
+  return <div className="app">
+    <nav aria-label="主导航">
+      <h1>Osborn PA</h1>
+      {routes.map(p => <button key={p}
+        className={desktop.includes(p) ? 'wide' : p === 'more' ? 'more' : ''}
+        aria-current={current === p ? 'page' : undefined}
+        onClick={() => { location.hash = p }}>{pageTitle(p)}</button>)}
+      <div className="me">{me.name} · {me.role === 'manager' ? '负责人' : '成员'}<br />{me.orgName}</div>
+    </nav>
+    <main>
+      {welcome && current !== 'settings' && <aside className="note">
+        <VisibilityGuide />
+        <button className="btn" onClick={() => { localStorage.setItem(key, '1'); setWelcome(false) }}>知道了</button>
+      </aside>}
+      <Page name={current} id={id} />
+    </main>
+  </div>
 }
 
 let redirected = false
+const pending = 'ospa.pendingCli'
 
 export function App() {
   const params = new URLSearchParams(location.search)
   const login = params.get('login')
   const failure = login === 'failed' ? '登录失败' : login === 'cancelled' ? '你取消了授权' : ''
-  const start = api.loginUrl(params)
-
-  const [user, setUser] = useState<api.User | null>()
+  const start = loginUrl(params)
+  const [cli] = useState(() => params.get('cli') ?? sessionStorage.getItem(pending))
+  const [me, setMe] = useState<Me | null>()
   const [error, setError] = useState('')
-  useEffect(() => {
-    const controller = new AbortController()
-    api.me(controller.signal).then(result => {
-      if (controller.signal.aborted) return
-      setUser(result)
-      if (!result && !failure && !redirected) {
-        redirected = true
-        location.replace(start)
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) setError('无法获取用户信息，请刷新。')
-    })
-    return () => controller.abort()
-  }, [failure, start])
+  const [toast, setToast] = useState('')
+  const [attempt, setAttempt] = useState(0)
 
-  return <main>
-    {failure && <p role="alert">{failure}</p>}
-    {user ? <Dashboard user={user} signOut={() => setUser(null)} /> :
-      error ? <p>{error}</p> : user === undefined ? <p>正在验证身份…</p> : null}
-    {(failure || user === null) && <button onClick={() => location.assign(start)}>重新登录</button>}
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(''), 4500)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  useEffect(() => {
+    let active: AbortController | undefined
+    let signedIn = false
+    function signOut() {
+      active?.abort()
+      signedIn = false
+      setMe(null)
+      setError('')
+    }
+    async function check() {
+      active?.abort()
+      const controller = active = new AbortController()
+      try {
+        const user = await request('GET /api/me', {}, controller.signal)
+        if (controller.signal.aborted) return
+        if (!signedIn && sessionStorage.getItem('ospa.calendar')) {
+          sessionStorage.removeItem('ospa.calendar')
+          history.replaceState(null, '', '/#settings')
+          setToast(failure || (user.calendarConnected ? '飞书日历已连接，可以开始订阅。' : '日历未连接，请重新授权。'))
+        }
+        signedIn = true
+        sessionStorage.removeItem(pending)
+        setError('')
+        setMe(user)
+      } catch (err) {
+        if (controller.signal.aborted) return
+        if (!(err instanceof RequestError && err.detail.code === 'unauthorized')) return setError(message(err))
+        const initial = !signedIn
+        signOut()
+        if (cli && UserCode.safeParse(cli).success) sessionStorage.setItem(pending, cli)
+        if (initial && !failure && !redirected) {
+          redirected = true
+          location.replace(start)
+        }
+      }
+    }
+    function refreshUser() {
+      if (signedIn && document.visibilityState === 'visible') void check()
+    }
+    void check()
+    window.addEventListener('signed-out', signOut)
+    window.addEventListener('members-changed', refreshUser)
+    document.addEventListener('visibilitychange', refreshUser)
+    return () => {
+      active?.abort()
+      window.removeEventListener('signed-out', signOut)
+      window.removeEventListener('members-changed', refreshUser)
+      document.removeEventListener('visibilitychange', refreshUser)
+    }
+  }, [start, failure, attempt, cli])
+
+  if (!me) return <main>
+    {failure && <p role="alert">{failure}，请重新登录。</p>}
+    {error ? <p role="alert">{error} <button className="btn" onClick={() => setAttempt(a => a + 1)}>重试</button></p>
+      : me === undefined && <p>正在验证身份…</p>}
+    {(failure || me === null) && <button className="btn primary" onClick={() => location.assign(start)}>重新登录</button>}
   </main>
+  return <Account.Provider value={me}><Notify.Provider value={setToast}>
+    {cli !== null ? <Approval code={cli} /> : <Shell key={me.id} me={me} />}
+    {toast && <div role="status" className="toast">{toast}</div>}
+  </Notify.Provider></Account.Provider>
 }
