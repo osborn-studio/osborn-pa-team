@@ -1,0 +1,20 @@
+--- a/apps/web/public/sw.js
++++ b/apps/web/public/sw.js
+@@ -69,4 +69,6 @@
+   // Same-origin only — never proxy third-party fetches.
+   if (url.origin !== self.location.origin) return;
++  // Never cache the current user, OAuth tokens, RLS data or private objects.
++  if (/^\/(auth|rest|storage)\//.test(url.pathname)) return;
+ 
+   // /vault-image/* and /api/vault-image — cache-first, content-addressed.
+--- a/apps/web/components/knowledge/reader/ReaderDocument.jsx
++++ b/apps/web/components/knowledge/reader/ReaderDocument.jsx
+@@ -14,4 +14,8 @@
+   try {
+     const url = new URL(value, base || undefined);
++    // Keep the archived Markdown and its hashes intact.
++    if (url.origin === 'https://pmdexudremfmsanuvnze.supabase.co' &&
++        url.pathname.startsWith('/storage/v1/object/public/article-images/') &&
++        !url.username && !url.password) return url.pathname;
+     return ["http:", "https:"].includes(url.protocol) &&
+       !url.username &&
