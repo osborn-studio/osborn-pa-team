@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!apps/
+!apps/server/
+!apps/web/
+!apps/server/**
+!apps/web/**
+**/node_modules
+**/dist
+**/coverage
+**/.env*
+**/*.env
+**/*.pem
+**/secrets*
+!tsconfig.base.json

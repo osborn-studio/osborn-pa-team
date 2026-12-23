@@ -1,9 +1,14 @@
 {
   "name": "@ospa/web",
   "version": "1.0.0",
-  "scripts": {},
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build"
+  },
   "type": "module",
-  "private": "true",
+  "private": true,
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

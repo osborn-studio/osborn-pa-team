@@ -1,12 +1,14 @@
 {
   "name": "osborn-pa-team",
   "version": "0.0.1",
-  "directories": {
-    "doc": "docs"
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "dev": "npm run dev -w apps/server & server=$!; trap \"kill $server\" EXIT; npm run dev -w apps/web"
   },
-  "scripts": {},
   "type": "module",
-  "private": "true",
+  "private": true,
   "workspaces": [
     "apps/server",
     "apps/web"
