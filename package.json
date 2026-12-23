@@ -1,0 +1,17 @@
+{
+  "name": "osborn-pa-team",
+  "version": "0.0.1",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {},
+  "type": "module",
+  "private": "true",
+  "workspaces": [
+    "apps/server",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
