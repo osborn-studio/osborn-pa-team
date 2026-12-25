@@ -36,8 +36,8 @@ export function loginUrl(params: URLSearchParams) {
   const org = params.get('org')
   return '/auth/feishu/start' + (org ? '?' + new URLSearchParams({ org }) : '')
 }
-export function sessionAction(path: '/auth/logout' | '/api/probe/subscribe') {
-  return send(path, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } })
+export function endSession() {
+  return send('/auth/logout', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } })
 }
 
 function validate(schema: { parse(input: unknown): unknown }, value: unknown) {
@@ -48,6 +48,8 @@ function validate(schema: { parse(input: unknown): unknown }, value: unknown) {
     throw new Error(issues?.find(i => /[\u4e00-\u9fff]/.test(i.message))?.message ?? '请检查必填内容、编号和日期后重试。')
   }
 }
+
+let writes = 0
 
 export async function request<R extends Route>(route: R, options: Options<R>, signal?: AbortSignal, key?: string): Promise<Result<R>> {
   const api = endpoints[route]
@@ -75,6 +77,14 @@ export async function request<R extends Route>(route: R, options: Options<R>, si
     if (!parsed.success) throw new Error('服务器返回的数据不完整，请刷新重试。')
     return parsed.data
   }
+  if (method !== 'GET') {
+    writes++
+    try {
+      return await page() as Result<R>
+    } finally {
+      writes--
+    }
+  }
   const result = await page()
   if (result && 'items' in result) {
     const seen = new Set<string>()
@@ -95,7 +105,7 @@ export function refresh() {
   window.dispatchEvent(new Event('data-changed'))
 }
 
-export function useLoad<R extends Read>(route: R, options?: Options<R>) {
+export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll = false } = {}) {
   const key = JSON.stringify([route, options ?? {}])
   const [state, setState] = useState<{ key: string, data?: Result<R>, error?: string }>({ key })
   const [tick, setTick] = useState(0)
@@ -103,26 +113,40 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>) {
 
   useEffect(() => {
     const controller = new AbortController()
+    const { signal } = controller
     const [, args] = JSON.parse(key)
-    request(route, args, controller.signal).then(data => {
-      if (!controller.signal.aborted) setState({ key, data })
+    let dragging = false
+    let loading = true
+    request(route, args, signal).then(data => {
+      if (signal.aborted || dragging) return
+      // A refreshed list can remove the row that owns an open editor.
+      const dialog = poll && document.querySelector('dialog[open]')
+      const apply = () => setState({ key, data })
+      if (dialog) dialog.addEventListener('close', apply, { once: true, signal })
+      else apply()
     }).catch(error => {
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         const restricted = error instanceof RequestError && ['forbidden', 'not_found'].includes(error.detail.code)
         setState(old => ({ key, data: old.key === key && !restricted ? old.data : undefined, error: message(error) }))
       }
-    })
+    }).finally(() => { loading = false })
     function visible() {
-      if (document.visibilityState === 'visible') retry()
+      if (document.visibilityState !== 'visible' || (poll && (loading || dragging || writes))) return
+      retry()
     }
-    window.addEventListener('data-changed', retry)
-    document.addEventListener('visibilitychange', visible)
+    if (poll) {
+      window.addEventListener('dragstart', () => { dragging = true }, { signal })
+      window.addEventListener('dragend', () => { dragging = false }, { signal })
+      window.addEventListener('drop', () => { dragging = false }, { signal })
+    }
+    const timer = poll ? setInterval(visible, 60_000) : undefined
+    window.addEventListener('data-changed', retry, { signal })
+    document.addEventListener('visibilitychange', visible, { signal })
     return () => {
       controller.abort()
-      window.removeEventListener('data-changed', retry)
-      document.removeEventListener('visibilitychange', visible)
+      clearInterval(timer)
     }
-  }, [route, key, tick])
+  }, [route, key, tick, poll])
 
   return { data: key === state.key ? state.data : undefined, error: key === state.key ? state.error ?? '' : '', retry }
 }

@@ -57,7 +57,8 @@ export function Dialog({ title, onClose, children, busy }: ModalProps) {
     return () => {
       window.removeEventListener('beforeunload', warn)
       window.removeEventListener('hashchange', leaving, true)
-      dialog.close?.()
+      if (dialog.close) dialog.close()
+      else dialog.dispatchEvent(new Event('close'))
       if (previous instanceof HTMLElement) previous.focus()
     }
   }, [])

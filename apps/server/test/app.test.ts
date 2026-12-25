@@ -65,10 +65,14 @@ it.each([
 })
 
 it('rejects unauthenticated API requests', async () => {
-  for (const path of ['/api/me', '/api/probe']) {
-    expect((await app.inject(path)).statusCode).toBe(401)
-  }
-  expect((await app.inject({ method: 'POST', url: '/api/probe/subscribe', headers: { origin } })).statusCode).toBe(401)
+  expect((await app.inject('/api/me')).statusCode).toBe(401)
+  expect((await app.inject({ method: 'POST', url: '/api/calendar/sync', headers: { origin } })).statusCode).toBe(401)
+  expect((await app.inject({ method: 'DELETE', url: '/api/calendar', headers: { origin } })).statusCode).toBe(401)
+})
+
+it('no longer serves probe routes', async () => {
+  expect((await app.inject('/api/probe')).statusCode).toBe(404)
+  expect((await app.inject({ method: 'POST', url: '/api/probe/subscribe', headers: { origin } })).statusCode).toBe(404)
 })
 
 it('expires the session at 30 days', async () => {
@@ -79,7 +83,7 @@ it('expires the session at 30 days', async () => {
 
 it('blocks missing or foreign origins and invalidates the session on logout', async () => {
   const cookies = await signIn()
-  for (const url of ['/auth/logout', '/api/probe/subscribe']) {
+  for (const url of ['/auth/logout', '/api/calendar/sync']) {
     for (const headers of [{}, { origin: origin + '.evil' }]) {
       expect((await app.inject({ url, cookies, headers, method: 'POST' })).statusCode).toBe(403)
     }
@@ -94,7 +98,7 @@ it('blocks missing or foreign origins and invalidates the session on logout', as
 it('returns 503 if the database is unavailable', async () => {
   const unavailable = database()
   await unavailable.close()
-  const server = buildApp({ config, db: unavailable.db, now, fetch: api.fetch, events: { status: () => 'down' } })
+  const server = buildApp({ config, db: unavailable.db, now, fetch: api.fetch })
   try {
     expect((await server.inject('/healthz')).statusCode).toBe(503)
   } finally {

@@ -5,7 +5,7 @@ import { fake, member, metadata, person, start } from './fake.js'
 const goal = { id: 'eb1292c5-4347-4f0a-b972-613bb031b099', ref: 'G-5', title: '完成预算' }
 const block = {
   ...metadata, owner: person, title: goal.title, start, end: '2026-12-24T07:00:00Z', status: 'planned',
-  goal, task: null, visibility: 'managers', source: 'app', sync: 'none', busyOnly: false,
+  goal, task: null, visibility: 'managers', source: 'app', sync: 'none', busyOnly: false, allDay: false, url: null,
 }
 
 it('schedules a goal using Shanghai time even when the shell uses another zone', async () => {
@@ -37,7 +37,7 @@ it('finds a block on a later page and moves it without losing its duration or ve
 })
 
 it('requests a complete Monday to Sunday calendar and shows private time as busy', async () => {
-  const busy = { id: block.id, start, end: block.end, owner: person, busyOnly: true }
+  const busy = { id: block.id, start, end: block.end, owner: person, busyOnly: true, allDay: false }
   const { run, calls } = await fake(() => ({ data: { items: [busy], nextCursor: null } }))
   const result = await run(['cal', '--week', '--user', 'all'])
   expect(result.code, result.stderr).toBe(0)
@@ -46,6 +46,40 @@ it('requests a complete Monday to Sunday calendar and shows private time as busy
   expect(query.user).toBe('all')
   expect(new Date(query.from).getUTCDay()).toBe(1)
   expect(Date.parse(query.to) - Date.parse(query.from)).toBe(6 * 86_400_000)
+})
+
+it('shows sources, inclusive Shanghai dates and sync status only in the calendar table', async () => {
+  const allDay = { ...block, start: '2026-12-23T16:00:00Z', end: '2026-12-25T16:00:00Z', allDay: true }
+  const data = { items: [
+    { ...allDay, source: 'feishu', canEdit: false, url: 'https://example.com/event' },
+    { ...block, source: 'google', canEdit: false, title: null },
+    { ...block, sync: 'pending' }, { ...block, sync: 'failed' },
+    { id: block.id, start: allDay.start, end: '2026-12-24T16:00:00Z', owner: person, busyOnly: true, allDay: true },
+  ], nextCursor: null }
+  const { run } = await fake(() => ({ data }))
+  const result = await run(['cal', '--date', '2026-12-24'])
+  expect(result.code, result.stderr).toBe(0)
+  const rows = result.stdout.split('\n')
+  expect(rows[0]).toMatch(/来源.*状态.*编号/)
+  expect(rows[1]).toMatch(/2026-12-24 全天.*2026-12-25.*飞书 +已安排/)
+  expect(rows[2]).toMatch(/14:00.*15:00.*谷歌 +已安排/)
+  expect(rows[3]).toMatch(/完成预算 +待同步/)
+  expect(rows[4]).toMatch(/完成预算 +同步失败/)
+  expect(rows[5]).toMatch(/2026-12-24 全天.*忙碌/)
+  expect(result.stdout).not.toContain('00:00')
+  const json = await run(['block', 'list', '--date', '2026-12-24', '--json'])
+  expect(JSON.parse(json.stdout)).toEqual(data)
+})
+
+it('passes on the server’s refusal to edit a Feishu event', async () => {
+  const event = { ...block, source: 'feishu', canEdit: false }
+  const message = '这是飞书里的日程，请在飞书中修改。'
+  const { run, calls } = await fake(({ route }) => route === 'GET /api/blocks'
+    ? { data: { items: [event], nextCursor: null } }
+    : { status: 403, raw: JSON.stringify({ error: { code: 'forbidden', message, extra: true } }) })
+  const result = await run(['block', 'edit', block.id, '--date', '2026-12-24', '--title', '调整'])
+  expect(result).toEqual({ code: 1, stdout: '', stderr: message + '\n' })
+  expect(calls.at(-1)?.route).toBe('PATCH /api/blocks/' + block.id)
 })
 
 it('resolves the assignee and links a new task to its goal', async () => {

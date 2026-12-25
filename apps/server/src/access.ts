@@ -85,8 +85,8 @@ export function link(type: Linked, id: string) {
 
 export type VisibleBlock = Extract<Block, { busyOnly: false }>
 export function redactBlock(block: VisibleBlock, visible: boolean): Block {
-  const { id, owner, start, end } = block
-  if (!visible) return { id, owner, start, end, busyOnly: true }
+  const { id, owner, start, end, allDay } = block
+  if (!visible) return { id, owner, start, end, allDay, busyOnly: true }
   // Never persist a linked title as a default. The link may have become private.
   return { ...block, title: block.title ?? block.task?.title ?? block.goal?.title ?? null }
 }

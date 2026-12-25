@@ -72,7 +72,7 @@ const traced: Db = {
     },
   })),
 }
-const app = buildApp({ db: traced, config: loadConfig(env), now, fetch, events: { status: () => 'down' } })
+const app = buildApp({ db: traced, config: loadConfig(env), now, fetch })
 try {
   await migrate(db)
   const colleague = await db.tx(seed)

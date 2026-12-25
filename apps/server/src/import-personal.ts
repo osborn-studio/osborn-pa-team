@@ -3,7 +3,7 @@ import { legacyGoalPriorityFromNote, stripLegacyGoalPriority, toLocalDate, wallP
 import type { FastifyInstance } from 'fastify'
 import { readable, tables } from './access.js'
 import type { Context, Register } from './api.js'
-import { activity, lockTree, nextRef, save } from './records.js'
+import { activity, lockCalendar, lockTree, nextRef, save } from './records.js'
 
 type Kind = 'goal' | 'block'
 type Fields = Record<string, string | number | null>
@@ -143,6 +143,7 @@ async function importPersonal(ctx: Context & { body: ImportPersonal }) {
   const visibility = ctx.body.visibility ?? 'private'
   const newGoals: string[] = []
   for (const type of ['goal', 'block'] as const) {
+    if (type === 'block') await lockCalendar(ctx)
     const key = type === 'goal' ? 'goals' : 'events'
     const written = new Set<string>()
     const unchanged = new Set<string>()

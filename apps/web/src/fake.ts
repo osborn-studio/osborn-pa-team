@@ -1,11 +1,13 @@
-import { ApiError, endpoints, type Me, type Person } from '@ospa/contract'
+import { ApiError, endpoints, type Block, type Me, type Person } from '@ospa/contract'
 import { vi } from 'vitest'
+import { addDays, today } from './dates'
 
 export const now = '2026-12-23T09:00:00+08:00'
 export const other: Person = { id: crypto.randomUUID(), name: '周航', avatarUrl: null }
 export const self: Person = { id: crypto.randomUUID(), name: '林晓', avatarUrl: null }
 export const me: Me = {
-  ...self, org: 'test', orgName: '示例公司', role: 'manager', canSeeMe: [self, other], calendarConnected: true,
+  ...self, org: 'test', orgName: '示例公司', role: 'manager', canSeeMe: [self, other],
+  calendar: { status: 'write', lastSyncAt: now, failing: false },
 }
 export const list = <T,>(...items: T[]) => ({ items, nextCursor: null })
 
@@ -13,8 +15,23 @@ type Handler = (body: unknown, url: URL, init: RequestInit) => unknown
 
 export function fake(routes: Record<string, Handler>, path = '#today', user = me) {
   history.replaceState(null, '', '/' + path)
+  const date = today()
+  const base = {
+    owner: self, version: 1, createdAt: now, updatedAt: now, visibility: 'managers', status: 'planned',
+    busyOnly: false, goal: null, task: null, url: null, allDay: false, source: 'app', canEdit: true, sync: 'synced',
+  } as const
+  const blocks: Block[] = [
+    { ...base, id: crypto.randomUUID(), title: '团队开放日', allDay: true,
+      start: date + 'T00:00:00+08:00', end: addDays(date, 1) + 'T00:00:00+08:00' },
+    { ...base, id: crypto.randomUUID(), title: '项目例会', source: 'feishu', canEdit: false, sync: 'none',
+      start: date + 'T10:00:00+08:00', end: date + 'T11:00:00+08:00', url: 'https://applink.feishu.cn/client/calendar' },
+    { ...base, id: crypto.randomUUID(), title: '整理反馈', sync: 'pending',
+      start: date + 'T14:00:00+08:00', end: date + 'T15:00:00+08:00' },
+  ]
   const handlers: Record<string, Handler> = {
     'GET /api/me': () => user,
+    'GET /api/blocks': () => list(...blocks),
+    'GET /api/today': () => ({ date, blocks, focus: null, goals: [], dueTasks: [], reviews: [], freeSlots: [] }),
     'GET /api/members': () => list({ ...self, role: user.role, active: true, lastActiveAt: null },
       { ...other, role: 'manager', active: true, lastActiveAt: null }),
     ...routes,

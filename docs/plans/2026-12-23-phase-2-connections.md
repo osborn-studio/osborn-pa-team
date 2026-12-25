@@ -33,17 +33,69 @@ Order: A Feishu calendar and availability, B Google Calendar, C Feishu tasks and
 
 ## A. Feishu calendar and availability
 
-Scopes requested when connecting: `offline_access calendar:calendar`. Somebody connected with the read-only scope keeps the import and sees "重新授权后可双向同步".
+Contract for the build of 2026-12-25. Where it differs from "Shared parts", this section wins for Feishu; `sync_jobs` and the 24-hour rule are not built.
 
-Import: on the persistent-connection event for a person, and every 5 minutes for everyone connected, read the window through `events/instance_view` (recurring events expanded) and make the stored `feishu` blocks equal to it. The event handler only marks the person; imports for one person never run at the same time and are combined when several events arrive within 2 seconds. An empty answer after a failed or partial read never deletes anything.
+**Scopes** requested when connecting: `offline_access calendar:calendar`. Somebody connected with the read-only scope keeps the import and sees "重新授权后可双向同步".
 
-Export: an `app` block of a connected person with status `planned` or `done` is an event in the primary calendar: `free_busy_status: busy`, `need_notification: false`, `visibility: private` for private blocks else `default`, the description ends with the app link, no attendees, `vchat.vc_type: no_meeting`. Cancelling or deleting the block deletes the event.
+**Facts about the Feishu API** (documents, SDK types and lark-cli source read on 2026-12-25)
 
-| Found while importing one of our events | Result |
+- `GET /calendar/v4/calendars/:id/events/instance_view?start_time&end_time` (seconds as strings): span below 40 days (193103), below 1000 instances (193104), no paging. Repeating events are expanded: instance id `<uid>_<original start in seconds>`, `recurring_event_id` `<uid>_0`. A single event is `<uid>_0`. Items carry `self_rsvp_status` (not in the documents, present in the SDK), `free_busy_status`, `status`, `visibility`, `app_link`, `description`; attendees are only rooms.
+- Times are `{ timestamp, timezone }` in seconds, or `{ date }` for all-day events, where the end date is exclusive.
+- Create: query `idempotency_key` (32 to 128 characters, lifetime not documented). Without `vchat.vc_type: no_meeting` Feishu may add a video meeting. Without `reminders` there is none.
+- Patch is partial; `start_time` and `end_time` only work together. Delete takes `need_notification=false`.
+- `GET …/events/:id?need_attendee=true` returns attendees with `user_id` (open_id) and `rsvp_status`.
+- Gone: 193001 (not found), 193003 (deleted), or `status: cancelled`.
+- Limits: 1000 requests a minute and 50 a second per app; 429 or 190004, 190005, 190010 when exceeded, seconds to wait in the header `x-ogw-ratelimit-reset`.
+- Refresh: `POST /authen/v2/oauth/token` with `grant_type: refresh_token` (tokens from v2 must be refreshed with v2). The refresh token works once and the answer carries the next one. 20037, 20064, 20073, 20026, 20024, 20010, 20008, 20066: the person must authorise again. Everything else is temporary.
+- `calendar.calendar.event.changed_v4` names the affected people, not reliably the event. Changes are combined by Feishu within 3 seconds. Our own writes may trigger it too.
+
+**Migration 004**
+
+- `blocks`: `all_day boolean`, `url text`, `remote_id text`; `source` also allows `google`; the 24-hour check becomes `end_at > start_at` (the API keeps 24 hours for what people enter); unique `(org, owner_id, source, remote_id)`.
+- `calendar_connections`: one row per connected person, without secrets, readable by `ospa_app`, which may also set `requested_at` and `next_run_at`: `org, user_id, can_write, status ('ok'|'expired'), calendar_id, subscribed_at, requested_at, next_run_at, failures, last_error, last_sync_at`. Filled from the existing `feishu_tokens`.
+- `block_events`: which Feishu event belongs to which `app` block: `org, block_id, user_id, key uuid, remote_id, agreed jsonb`. Unique on the block and on the remote id. Not readable by `ospa_app`. `agreed` is the content both sides had last: title, start, end, allDay, visibility.
+
+**The queue is `blocks.sync`.** Saving, cancelling or deleting an `app` block of somebody with a writable connection sets `sync = 'pending'` and `requested_at` in the same transaction. The same happens to blocks without their own title when the title of their goal or task changes. Changing `sync` never raises `version`.
+
+**One round per person** does everything in this order, so import and export cannot disagree. A round never runs twice at the same time for one person.
+
+1. Get a valid access token. Refresh when it expires within 5 minutes, under a lock on the row, and store the new pair before using it.
+2. Once a day: find the primary calendar and subscribe to it. A failed subscription is logged and does not stop the round.
+3. Read the window, 7 days back to 60 days ahead, in parts of at most 35 days. A part with too many instances is halved. If any part fails, the round ends here and nothing changes.
+4. For linked events that should be in the window but are not in the answer, and for linked events of pending blocks outside the window: read the event itself. Only "gone" counts as deleted.
+5. In one transaction: make the stored `feishu` blocks equal to the answer, and take over changes to linked events.
+6. For every pending block: create, patch or delete its event, each result stored on its own.
+7. Store `last_sync_at`; next round in 5 minutes.
+
+Rounds are due when `next_run_at` has passed, or one second after `requested_at` when the last round succeeded. The event handler only sets `requested_at`. After a temporary error the next try comes after 5 s, 30 s, 2 min, then every 10 min, or later when Feishu names a time. An expired authorisation stops the rounds until the person connects again. A refusal that concerns one block only (for example rejected content) marks that block `failed` and does not stop the others; "立即同步" and any edit try again.
+
+**Import.** Everything in the window becomes a read-only `feishu` block of its owner, except: linked events, free, declined and cancelled events. Title up to 200 characters, none stays none. `private` in Feishu gives visibility `private`, all others `managers`. All-day events run from 00:00 Shanghai time of the first day to 00:00 after the last. Imported blocks create no activity entries. When an answer is completely empty although blocks are stored, one stored event is read directly; if it still exists, the answer counts as failed.
+
+**Export.** Event for an `app` block with status `planned` or `done`: title as the owner sees it, else "时间块"; `free_busy_status: busy`; `visibility: default` only for `org` blocks and `private` for all others, because Feishu cannot limit a title to managers; `vchat.vc_type: no_meeting`; `need_notification: false`; no attendees; description "来自 Osborn PA 团队版" and the link `<origin>/?block=<id>#cal`. Only changed fields are patched; the description is never touched again. Blocks that ended before the window are not created in Feishu. After connecting with write access, blocks that end in the future are queued.
+
+A creation first stores `block_events` with a new `key`, uses it as `idempotency_key`, then stores the remote id. After a lost answer the next round first looks in the window for an event whose description contains the block's link and takes it over.
+
+| Found for one of our events | Result |
 | --- | --- |
-| time or title changed in Feishu | the block changes, activity entry "在飞书中修改" |
-| deleted in Feishu | block `cancelled`; its goal or task stays |
-| changed on both sides since the last agreement | Feishu wins; activity entry keeps the app's values |
+| time or title changed in Feishu | the block changes, activity action `feishu_update` |
+| the same field changed on both sides | Feishu wins; the activity entry keeps the app's value |
+| different fields changed | both are kept |
+| deleted in Feishu | `planned` becomes `cancelled` (`feishu_cancel`); `done` stays; goal and task stay; the link is dropped, and a later edit in the app creates a new event |
+| made all-day or longer than 24 hours in Feishu | the block takes the times as they are |
+| made repeating in Feishu | the block itself becomes the `feishu` block of its occurrence, the others are imported |
+| cancelled or deleted in the app | the event is deleted. If other people were invited in Feishu, it stays and is imported like any other event |
+| changed in Feishu and cancelled in the app | the cancellation counts |
+
+**API**
+
+- `Block` gains `allDay: boolean` and `url: string|null`; the busy form gains `allDay`. `canEdit` is false unless `source` is `app`; PATCH and DELETE answer 403 "这是飞书里的日程，请在飞书中修改。".
+- `Me.calendarConnected` is replaced by `calendar: { status: 'off'|'read'|'write'|'expired', lastSyncAt: Instant|null, failing: boolean }`.
+- `POST /api/calendar/sync` → 204: failed blocks become pending and a round is due now. 403 without a connection.
+- `DELETE /api/calendar` → 204: disconnect. Tokens, connection and `feishu` blocks are deleted, `sync` becomes `none`. Events already written stay in Feishu and `block_events` stays, so that connecting again makes no duplicates.
+- `/api/probe`, `/api/probe/subscribe` are removed. `probe_events` stays unused.
+- All-day blocks do not count in planned or busy minutes, and they do remove free slots.
+
+**Later in A** (not in this build): finding a common time and booking a meeting from the app (`GET /api/free`, `POST /api/meetings`, `ospa free`, `ospa meet`). Mirrors of `google` blocks come with part B.
 
 Availability: the union of the person's busy blocks from `app`, `feishu` and `google`. What Feishu does not have itself (`google` blocks) is written there as mirror events in the primary calendar: title "已占用 · 谷歌日历", private, busy, no reminder, no notification. Adjacent and overlapping mirrors are merged. A mirror is never a source.
 

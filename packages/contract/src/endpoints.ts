@@ -32,6 +32,8 @@ const decision = { ...post, params: UserCodeParams, response: NoContent }
 
 export const endpoints = {
   'GET /api/me': { response: Me },
+  'POST /api/calendar/sync': { ...post, response: NoContent },
+  'DELETE /api/calendar': { response: NoContent },
   'GET /api/members': { query: MemberQuery, response: MemberList },
   'PATCH /api/members/:id': { ...byId, body: UpdateMember, response: Member },
 

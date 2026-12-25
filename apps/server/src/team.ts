@@ -41,7 +41,7 @@ export async function team({ tx, now, query }: Context & { query: TeamQuery }) {
       SELECT b.owner_id, tstzrange(greatest(b.start_at, $1), least(b.end_at, $2)) AS slot,
         b.visibility <> 'private' AND ${readable('block', 'b')} AS visible
       FROM blocks b WHERE b.deleted_at IS NULL AND b.status <> 'cancelled'
-        AND b.start_at > $1 - interval '24 hours' AND b.start_at < $2 AND b.end_at > $1
+        AND NOT b.all_day AND b.start_at < $2 AND b.end_at > $1
     ), times AS (
       SELECT owner_id, range_agg(slot) AS busy, range_agg(slot) FILTER (WHERE visible) AS planned
       FROM schedule GROUP BY owner_id

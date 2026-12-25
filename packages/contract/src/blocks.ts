@@ -7,6 +7,10 @@ import { Person } from './members.js'
 export const BlockStatus = z.enum(['planned', 'done', 'cancelled'])
 const times = { start: Instant, end: Instant }
 const dayMs = 86_400_000
+function endsAfterStart({ start, end }: { start: string, end: string }) {
+  return Date.parse(end) > Date.parse(start)
+}
+const endError = { path: ['end'], message: '结束时间必须晚于开始时间' }
 function validDuration({ start, end }: { start?: string, end?: string }) {
   if (!start || !end) return true
   const ms = Date.parse(end) - Date.parse(start)
@@ -17,18 +21,18 @@ const durationError = { path: ['end'], message: '结束时间必须晚于开始�
 const visible = z.strictObject({
   ...metadata, ...times, owner: Person, title: Title.nullable(), status: BlockStatus,
   goal: Link.nullable(), task: Link.nullable(), visibility: Visibility,
-  source: z.enum(['app', 'feishu']), sync: z.enum(['none', 'pending', 'synced', 'failed']),
-  busyOnly: z.literal(false),
-})
+  source: z.enum(['app', 'feishu', 'google']), sync: z.enum(['none', 'pending', 'synced', 'failed']),
+  busyOnly: z.literal(false), allDay: z.boolean(), url: z.url({ protocol: /^https$/ }).nullable(),
+}).refine(b => b.source === 'app' || !b.canEdit, { path: ['canEdit'], message: '导入的日程只读' })
 const hidden = z.null().optional()
 const busy = z.strictObject({
-  id: Uuid, owner: Person, ...times, busyOnly: z.literal(true),
+  id: Uuid, owner: Person, ...times, busyOnly: z.literal(true), allDay: z.boolean(),
   title: hidden, goal: hidden, task: hidden, createdAt: hidden, updatedAt: hidden,
   version: z.literal(0).nullish(), canEdit: z.literal(false).nullish(), status: z.literal('planned').nullish(),
   visibility: z.literal('managers').nullish(), source: z.literal('app').nullish(), sync: z.literal('none').nullish(),
 })
-export const Block = z.discriminatedUnion('busyOnly', [visible, busy]).refine(validDuration, durationError)
-export const BlockWrite = visible.extend({ overlaps: z.array(Block) }).refine(validDuration, durationError)
+export const Block = z.discriminatedUnion('busyOnly', [visible, busy]).refine(endsAfterStart, endError)
+export const BlockWrite = visible.safeExtend({ overlaps: z.array(Block) }).refine(endsAfterStart, endError)
 export const BlockList = listOf(Block)
 
 const blockFields = z.strictObject({

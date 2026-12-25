@@ -173,7 +173,7 @@ it('accepts every full ospa command in the Skill tables', () => {
   const examples = skill.split('\n').filter(row => row.startsWith('|'))
     .flatMap(row => row.split(/(?<=`)，(?=`)/))
     .flatMap(entry => Array.from(entry.matchAll(/`ospa ([^`]+)`/g), match => match[1]!))
-  expect(examples.length).toBeGreaterThan(0)
+  expect(examples).toEqual(expect.arrayContaining(['me', 'sync']))
   for (const example of examples) {
     const command = example.replaceAll('<编号>', metadata.id)
     const args = Array.from(command.matchAll(/"([^"]*)"|(\S+)/g), match => match[1] ?? match[2]!)

@@ -111,3 +111,24 @@ it('rolls back the operation claim on a rejected write and never echoes invalid 
   const other = await app.inject({ method: 'POST', url: '/api/goals', cookies, headers, payload: { title: '修订' } })
   expect(other.statusCode).toBe(422)
 })
+
+it('disconnects after an app block with activity has become a Feishu occurrence', async () => {
+  const cookies = await signIn()
+  await db.tx(async tx => {
+    await tx.query("SELECT set_config('app.org', 'dm', true)")
+    await tx.query(`INSERT INTO calendar_connections (org, user_id, can_write) SELECT org, id, true FROM users`)
+    await tx.query(`INSERT INTO blocks (org, owner_id, source, title, remote_id, url, start_at, end_at)
+      SELECT org, id, 'feishu', '日程', 'a', 'https://example.org/', $1, $2 FROM users`,
+    [now(), new Date(+now() + 3600_000)])
+    await tx.query(`INSERT INTO activity (org, actor_id, record_type, record_id, action, changes)
+      SELECT org, owner_id, 'block', id, 'create', '[]' FROM blocks`)
+  })
+  const result = await app.inject({ method: 'DELETE', url: '/api/calendar', cookies, headers: { origin } })
+  expect(result.statusCode).toBe(204)
+  await db.tx(async tx => {
+    await tx.query("SELECT set_config('app.org', 'dm', true)")
+    expect((await tx.query('SELECT title, remote_id, url, deleted_at FROM blocks')).rows)
+      .toEqual([{ title: null, remote_id: null, url: null, deleted_at: now() }])
+    expect((await tx.query('SELECT * FROM activity')).rows).toHaveLength(1)
+  })
+})

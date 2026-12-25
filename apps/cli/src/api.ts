@@ -3,12 +3,13 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { ApiError, Id, endpoints, type Endpoints } from '@ospa/contract'
+import { ApiError, Id, endpoints, parseResponse, type Endpoints } from '@ospa/contract'
 import { CliError, serverUrl, usage } from './common.js'
 
 const dir = join(homedir(), '.config', 'ospa')
 const file = join(dir, 'config.json')
 const defaultServer = 'https://osborn-pa.tailb3422a.ts.net'
+const outdated = 'ospa 版本过旧，请重新运行安装命令更新'
 
 function config(): { server?: string, token?: string } {
   try {
@@ -107,22 +108,22 @@ export class Client {
 
     // Device codes are single-use and login requests cannot be deduplicated.
     const { res, text } = await request(url, { method, body, headers }, anonymous ? 1 : 3)
+    const code = res.status === 401 ? 4 : res.status === 409 ? 3 : 1
     let payload: unknown
     try {
       if (text) payload = JSON.parse(text)
     } catch {
-      throw new CliError('服务器未返回有效的 JSON', res.status === 401 ? 4 : 1)
+      throw new CliError(outdated, code)
     }
     if (!res.ok) {
-      const error = ApiError.safeParse(payload)
-      const code = res.status === 401 ? 4 : res.status === 409 ? 3 : 1
-      if (!error.success) throw new CliError('服务器请求失败，状态码 ' + res.status, code)
+      const error = parseResponse(ApiError, payload)
+      if (!error.success) throw new CliError(outdated, code)
       const { message, fields } = error.data.error
       throw new CliError([message, ...Object.values(fields ?? {}).flat()].join('\n'), code, error.data)
     }
     const output = 'pending' in schema && res.status === 202 ? schema.pending : schema.response
-    const result = output.safeParse(payload)
-    if (!result.success) throw new CliError('服务器返回的数据格式不正确')
+    const result = parseResponse<Result<Route>>(output, payload)
+    if (!result.success) throw new CliError(outdated)
     return result.data as Result<R>
   }
 

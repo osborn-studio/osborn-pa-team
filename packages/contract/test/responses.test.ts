@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import {
-  Activity, ApiError, Block, BlockWrite, CliLoginResponse, CliTokenList, CliTokenResponse, type Endpoints,
-  GoalDetail, GoalList, ImportResult, Me, SearchList, Team, Today, endpoints,
+  Activity, ApiError, Block, BlockList, BlockWrite, CalendarState, CliLoginResponse, CliTokenList, CliTokenResponse,
+  type Endpoints, GoalDetail, GoalList, ImportResult, Me, NoContent, SearchList, Team, Today, WriteHeaders,
+  endpoints, parseResponse,
 } from '@ospa/contract'
 
 const id = '97c55e05-a750-4ad5-b0ac-d3c3eef51a8b'
@@ -14,7 +15,13 @@ const goal = {
   score: 44, quadrant: 'important_not_urgent', tier: 'P2', status: 'open', doneAt: null, dueDate: null,
   project: null, keyResult: null, parent: null, visibility: 'managers', tasks: { done: 0, total: 1 }, nextBlockAt: null,
 }
-const busy = { id, owner, start, end, busyOnly: true }
+const busy = { id, owner, start, end, allDay: false, busyOnly: true }
+const visible = {
+  ...metadata, owner, start, end, title: '会面', status: 'planned', goal: null, task: null,
+  visibility: 'org', source: 'app', sync: 'none', busyOnly: false, allDay: false, url: null,
+}
+const calendar: CalendarState = { status: 'write', lastSyncAt: start, failing: false }
+const user: Me = { ...owner, org: 'dm', orgName: '公司', calendar, role: 'member', canSeeMe: [owner] }
 
 it('requires complete, typed list rows and separates detail arrays from task counts', () => {
   expect(GoalList.safeParse({ items: [goal], nextCursor: null }).success).toBe(true)
@@ -33,12 +40,63 @@ it('keeps inaccessible blocks redacted in lists, detail views and overlap result
   for (const leak of [{ title: '私事' }, { task: { id, ref: 'T-1', title: '私事' } }, { canEdit: true }, { note: '私事' }]) {
     expect(Block.safeParse({ ...busy, ...leak }).success).toBe(false)
   }
-  const visible = {
-    ...metadata, owner, start, end, title: '会面', status: 'planned', goal: null, task: null,
-    visibility: 'org', source: 'app', sync: 'none', busyOnly: false,
-  }
+  expect(Block.safeParse({ ...busy, url: 'https://example.com/' }).success).toBe(false)
+  expect(Block.safeParse({ ...busy, allDay: undefined }).success).toBe(false)
   expect(BlockWrite.safeParse({ ...visible, overlaps: [busy] }).success).toBe(true)
   expect(BlockWrite.safeParse(visible).success).toBe(false)
+})
+
+it('accepts multi-day blocks and overlaps only when the end follows the start', () => {
+  const days = { allDay: true, end: '2027-01-06T01:00:00Z' }
+  const overlap = { ...busy, ...days }
+  const block = { ...visible, ...days }
+  expect(Block.safeParse(block).success).toBe(true)
+  expect(BlockWrite.safeParse({ ...block, overlaps: [overlap] }).success).toBe(true)
+  for (const end of [start, '2027-01-04T08:59:00+08:00']) {
+    expect(Block.safeParse({ ...block, end }).success).toBe(false)
+    expect(Block.safeParse({ ...overlap, end }).success).toBe(false)
+    expect(BlockWrite.safeParse({ ...block, end, overlaps: [] }).success).toBe(false)
+  }
+})
+
+it('requires allDay and a nullable HTTPS link, and keeps imported blocks read-only', () => {
+  const imported = { ...visible, source: 'feishu', canEdit: false, url: 'https://example.com/event' }
+  expect(Block.safeParse(imported).success).toBe(true)
+  expect(Block.safeParse({ ...imported, source: 'google', url: null }).success).toBe(true)
+  for (const bad of [{ source: 'other' }, { canEdit: true }, { allDay: undefined }, { url: undefined },
+    { url: 'http://example.com/' }, { url: 'https://' }]) {
+    expect(Block.safeParse({ ...imported, ...bad }).success).toBe(false)
+  }
+})
+
+it('requires strict calendar state on the current user', () => {
+  expect(Me.safeParse(user).success).toBe(true)
+  expect(Me.safeParse({ ...user, calendarConnected: true }).success).toBe(false)
+  for (const status of ['off', 'read', 'write', 'expired']) {
+    expect(CalendarState.safeParse({ status, lastSyncAt: null, failing: true }).success).toBe(true)
+  }
+  for (const bad of [{ status: 'ok' }, { lastSyncAt: 'today' }, { failing: 0 }, { extra: true }]) {
+    expect(Me.safeParse({ ...user, calendar: { ...calendar, ...bad } }).success).toBe(false)
+  }
+})
+
+it('defines bodyless calendar sync and disconnect routes', () => {
+  expect(endpoints['POST /api/calendar/sync']).toEqual({ headers: WriteHeaders, response: NoContent })
+  expect(endpoints['DELETE /api/calendar']).toEqual({ response: NoContent })
+})
+
+it('drops only unknown response keys through lists and both block forms on the client', () => {
+  const extra = { future: true, owner: { ...owner, extra: 1 } }
+  const value = { items: [{ ...busy, ...extra }, { ...visible, ...extra }], nextCursor: null, future: 2 }
+  expect(parseResponse(BlockList, value)).toEqual({ success: true, data: { items: [busy, visible], nextCursor: null } })
+  expect(value.items[0]?.owner.extra).toBe(1)
+  expect(BlockList.safeParse(value).success).toBe(false)
+})
+
+it('rejects unknown keys alongside invalid fields, discriminators or durations', () => {
+  for (const bad of [{ allDay: 1 }, { busyOnly: 'yes' }, { end: start }]) {
+    expect(parseResponse(Block, { ...busy, future: true, ...bad }).success).toBe(false)
+  }
 })
 
 it('checks Shanghai free time, active members and team counts', () => {
@@ -67,9 +125,6 @@ it('ties CLI verification to the code, validates the user, and keeps tokens out 
   expect(CliLoginResponse.safeParse(login).success).toBe(true)
   for (const verifyUrl of ['invalid', 'https://example.com/?cli=ZZZZ-ZZZZ']) {
     expect(CliLoginResponse.safeParse({ ...login, verifyUrl }).success).toBe(false)
-  }
-  const user: Me = {
-    ...owner, org: 'dm', orgName: '公司', calendarConnected: true, role: 'member', canSeeMe: [owner],
   }
   const token = 'ospa_' + 'a'.repeat(43)
   expect(CliTokenResponse.safeParse({ token, expiresAt: end, user }).success).toBe(true)

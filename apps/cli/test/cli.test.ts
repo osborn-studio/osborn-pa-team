@@ -20,9 +20,55 @@ it('runs the standalone bundle without node_modules and emits just one JSON resp
   const help = spawnSync(process.execPath, ['dist/ospa.mjs', '--help'], { cwd: home, env: { HOME: home } })
   expect(help.status).toBe(0)
   expect(help.stdout.toString()).toContain('用法')
+  expect(help.stdout.toString()).toMatch(/\bme\b/)
+  expect(help.stdout.toString()).toMatch(/\bsync\b.*飞书日历/)
   const result = await run(['--json', 'whoami'])
   expect(result.code, result.stderr).toBe(0)
   expect(JSON.parse(result.stdout)).toEqual(me)
+})
+
+it.each([
+  ['off', '未连接'], ['read', '只读'], ['write', '双向同步'], ['expired', '授权已失效'],
+])('shows the calendar state for ospa me (%s)', async (status, text) => {
+  const calendar = { status, lastSyncAt: start, failing: status === 'write' }
+  const { run, calls } = await fake(() => ({ data: { ...me, calendar } }))
+  const result = await run(['me'])
+  expect(result.code, result.stderr).toBe(0)
+  expect(calls[0]?.route).toBe('GET /api/me')
+  expect(result.stdout).toContain('飞书日历')
+  expect(result.stdout).toContain(text)
+  if (calendar.failing) {
+    expect(result.stdout).toContain('2026-12-24 14:00')
+    expect(result.stdout).toContain('自动重试')
+  }
+})
+
+it('accepts extra response fields but asks for an update on incompatible data', async () => {
+  const payload = (status: string) => JSON.stringify({ ...me, calendar: { ...me.calendar, status, newField: true } })
+  let raw = payload('read')
+  const { run } = await fake(() => ({ raw }))
+  expect(await run(['whoami'])).toMatchObject({ code: 0, stdout: expect.stringContaining('只读') })
+  for (raw of [payload('unknown'), '{']) {
+    expect(await run(['whoami', '--json'])).toEqual({
+      code: 1, stdout: '', stderr: 'ospa 版本过旧，请重新运行安装命令更新\n',
+    })
+  }
+})
+
+it.each([
+  [401, '{}', 4], [409, '{}', 3], [403, '{}', 1], [401, '{', 4],
+] as const)('keeps the exit code for an incompatible HTTP %i error (%s)', async (status, raw, code) => {
+  const { run } = await fake(() => ({ status, raw }))
+  expect(await run(['whoami', '--json'])).toEqual({
+    code, stdout: '', stderr: 'ospa 版本过旧，请重新运行安装命令更新\n',
+  })
+})
+
+it('starts a calendar sync without a body and prints JSON null for a 204', async () => {
+  const { run, calls } = await fake(() => ({ status: 204 }))
+  expect(await run(['sync'])).toEqual({ code: 0, stdout: '已开始同步\n', stderr: '' })
+  expect(calls[0]).toMatchObject({ route: 'POST /api/calendar/sync', query: {}, body: {} })
+  expect(await run(['sync', '--json'])).toEqual({ code: 0, stdout: 'null\n', stderr: '' })
 })
 
 it('returns 2 for invalid commands, arity, options and values without contacting the API', async () => {
@@ -33,6 +79,7 @@ it('returns 2 for invalid commands, arity, options and values without contacting
     ['team', '--from', '2027-01-01'], ['kr', 'update', 'K-1', '--value', 'NaN'],
     ['goal', 'list', '--due', 'today'], ['project', 'list', '--limit', '201'],
     ['schedule', 'T-1', '--start', '2027-02-29 14:00', '--minutes', '60'],
+    ['sync', 'extra'], ['sync', '--force'], ['me', '--user', '张三'],
     ['import', 'personal', '--token', personal], ['import', 'personal', personal],
   ]) {
     const result = await run(args)
@@ -137,7 +184,8 @@ it('reports the actor and changed fields, retries --force once using the new ver
   const args = ['goal', 'edit', 'G-1', '--title', '我的预算']
   const stale = await run(args)
   expect(stale.code).toBe(3)
-  expect(stale.stderr).toMatch(/李四.*title.*新版预算/)
+  expect(stale.stderr).toMatch(/李四.*title/)
+  expect(stale.stderr).not.toContain(newer.title)
   const forced = await run([...args, '--force', '--json'])
   expect(forced.code, forced.stderr).toBe(0)
   expect(JSON.parse(forced.stdout)).toMatchObject({ title: '我的预算', version: 3 })

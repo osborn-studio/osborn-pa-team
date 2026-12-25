@@ -4,18 +4,18 @@ import {
   canWrite, link, lookup, memberId, person, readable, redactBlock, requireWrite, type VisibleBlock,
 } from './access.js'
 import { ApiFailure, type Context, type Register } from './api.js'
-import { checkVersion, lockTree, page, save } from './records.js'
+import { checkVersion, lockCalendar, lockTree, page, save } from './records.js'
 
 export async function blocks({ tx, user }: Context, where: string, params: unknown[], paging = '') {
   const { rows } = await tx.query<Omit<VisibleBlock, 'canEdit' | 'busyOnly'> & { visible: boolean }>(`
-    SELECT b.id, b.version, b.title, b.status, b.source, b.sync, b.visibility,
+    SELECT b.id, b.version, b.title, b.status, b.source, b.sync, b.visibility, b.all_day AS "allDay", b.url,
       to_jsonb(b.start_at) AS start, to_jsonb(b.end_at) AS "end",
       to_jsonb(b.created_at) AS "createdAt", to_jsonb(b.updated_at) AS "updatedAt",
       ${person('b.owner_id')} AS owner, ${link('goal', 'b.goal_id')} AS goal,
       ${link('task', 'b.task_id')} AS task, ${readable('block', 'b')} AS visible
     FROM blocks b WHERE b.deleted_at IS NULL AND (${where}) ORDER BY b.start_at, b.id ${paging}`, params)
   return rows.map(({ visible, ...row }) => redactBlock({
-    ...row, busyOnly: false, canEdit: canWrite('block', user, { owner_id: row.owner.id }),
+    ...row, busyOnly: false, canEdit: row.source === 'app' && canWrite('block', user, { owner_id: row.owner.id }),
   }, visible))
 }
 
@@ -26,7 +26,9 @@ async function current(ctx: Context, id: string) {
 }
 
 async function edit(ctx: Context, id: string, version: number) {
+  await lockCalendar(ctx)
   const row = await lookup(ctx.tx, 'block', id, 'update')
+  if (row.source !== 'app') throw new ApiFailure('forbidden', '这是飞书里的日程，请在飞书中修改。')
   requireWrite('block', ctx.user, row)
   if (row.version !== version) checkVersion(version, await current(ctx, row.id))
   return row
@@ -40,9 +42,13 @@ async function writeBlock(ctx: Context, body: CreateBlock | UpdateBlock, id?: st
   const start = body.start ?? String(before?.start_at)
   const end = body.end ?? String(before?.end_at)
   const duration = Date.parse(end) - Date.parse(start)
-  if (duration <= 0 || duration > 86400000) throw new ApiFailure('invalid', '时间块时长必须大于零且不超过 24 小时。')
+  const timed = body.start !== undefined || body.end !== undefined
+  if (timed && (duration <= 0 || duration > 86400000)) {
+    throw new ApiFailure('invalid', '时间块时长必须大于零且不超过 24 小时。')
+  }
   const saved = await save(ctx, 'block', {
     owner_id: before ? undefined : ctx.user.id, title: body.title, start_at: body.start, end_at: body.end,
+    all_day: timed && before?.all_day ? false : undefined,
     goal_id: goal === null ? null : goal?.id, task_id: task === null ? null : task?.id,
     status: 'status' in body ? body.status : undefined,
     visibility: body.visibility ?? (before ? undefined : task?.visibility ?? goal?.visibility ?? 'managers'),

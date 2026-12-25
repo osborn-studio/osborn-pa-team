@@ -72,6 +72,7 @@ it('checks real calendar dates, inclusive ranges and elapsed time across offsets
   expect(CreateBlock.safeParse({ start, end: '2028-03-01T01:00:00Z' }).success).toBe(true)
   for (const end of ['2028-02-29T01:00:00Z', '2028-02-29T08:00+08:00', '2028-03-01T01:00:01Z',
     '2028-02-30T09:00:00Z', '2028-02-29T09:30']) {
+    expect(CreateBlock.safeParse({ start, end }).success).toBe(false)
     expect(UpdateBlock.safeParse({ version: 1, start, end }).success).toBe(false)
   }
 })

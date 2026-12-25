@@ -26,6 +26,7 @@ const tokens = z.object({
   refresh_token_expires_in: z.int().positive().optional(),
   scope: z.string().optional(),
 })
+const tokenUrl = 'https://open.feishu.cn/open-apis/authen/v2/oauth/token'
 
 export type Tokens = z.infer<typeof tokens>
 
@@ -34,7 +35,7 @@ export function exchangeCode(
   fetch: typeof globalThis.fetch,
 ) {
   // Feishu currently supports PKCE only on v2 (v3 returns 20049).
-  return request(fetch, 'https://open.feishu.cn/open-apis/authen/v2/oauth/token', {
+  return request(fetch, tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -42,6 +43,19 @@ export function exchangeCode(
       code: input.code, redirect_uri: input.redirectUri, code_verifier: input.codeVerifier,
     }),
   }, tokens)
+}
+
+export function refresh(
+  client: { appId: string, appSecret: string }, refreshToken: string, fetch: typeof globalThis.fetch,
+) {
+  return request(fetch, tokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      grant_type: 'refresh_token', client_id: client.appId, client_secret: client.appSecret,
+      refresh_token: refreshToken,
+    }),
+  }, tokens.required({ refresh_token: true, expires_in: true }))
 }
 
 const profile = z.object({

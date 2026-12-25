@@ -15,6 +15,10 @@ function isolatedPostgres(url: URL) {
       await ready()
       return pool.db.query<T>(text, params)
     },
+    async session(fn) {
+      await ready()
+      return pool.db.session(fn)
+    },
     async tx(fn) {
       await ready()
       return pool.db.tx(fn)
@@ -45,6 +49,7 @@ export function database() {
         const rows = (result?.rows ?? []) as T[]
         return { rows, rowCount: result?.affectedRows || rows.length }
       },
+      session: fn => fn(adapt(client)),
       tx: fn => client === pg ? pg.transaction(t => fn(adapt(t))) : fn(adapt(client)),
     }
   }

@@ -36,3 +36,27 @@ it.each(['config', 'database', 'migrate', 'listen'] as const)('reports %s startu
     vi.unstubAllEnvs()
   }
 })
+
+it('starts sync after listen and drains rounds before closing postgres', async () => {
+  vi.resetModules()
+  const steps: string[] = []
+  const signals = vi.spyOn(process, 'once').mockImplementation((event, listener) => {
+    if (event === 'SIGTERM') queueMicrotask(() => listener())
+    return process
+  })
+  try {
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value)
+    mocks.postgres.mockReturnValue({ db: {}, close: () => steps.push('db') })
+    mocks.listen.mockImplementation(async () => { await Promise.resolve(); steps.push('listen') })
+    vi.doMock('../src/calendar-sync.js', () => ({ startSync() {
+      steps.push('start')
+      return { async close() { await Promise.resolve(); steps.push('drain') } }
+    } }))
+    await import('../src/main.js')
+    expect(steps).toEqual(['listen', 'start', 'drain', 'db'])
+  } finally {
+    vi.doUnmock('../src/calendar-sync.js')
+    signals.mockRestore()
+    vi.unstubAllEnvs()
+  }
+})

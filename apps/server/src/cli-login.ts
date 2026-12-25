@@ -94,9 +94,8 @@ async function redeem(deps: Deps, deviceCode: string) {
     const org = deps.config.orgs.get(login.org)
     const now = deps.now()
     const { rows: [profile] } = await tx.query<Omit<User, 'org' | 'token_id'>>(`
-      SELECT id, name, avatar_url, open_id, role, EXISTS (SELECT FROM feishu_tokens
-        WHERE org = $1 AND user_id = $2 AND access_expires_at > $3) AS calendar_connected
-      FROM users WHERE org = $1 AND id = $2 AND active FOR SHARE`, [login.org, login.user_id, now])
+      SELECT id, name, avatar_url, open_id, role FROM users
+      WHERE org = $1 AND id = $2 AND active FOR SHARE`, [login.org, login.user_id])
     if (!org || !profile) throw new ApiFailure('unauthorized')
     const token = 'ospa_' + randomToken()
     const expiresAt = new Date(now.getTime() + 90 * 86_400_000).toISOString()

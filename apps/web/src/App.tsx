@@ -107,7 +107,8 @@ export function App() {
         if (!signedIn && sessionStorage.getItem('ospa.calendar')) {
           sessionStorage.removeItem('ospa.calendar')
           history.replaceState(null, '', '/#settings')
-          setToast(failure || (user.calendarConnected ? '飞书日历已连接，可以开始订阅。' : '日历未连接，请重新授权。'))
+          const connected = user.calendar.status === 'read' || user.calendar.status === 'write'
+          setToast(failure || (connected ? '飞书日历已连接，正在同步。' : '日历未连接，请重新授权。'))
         }
         signedIn = true
         sessionStorage.removeItem(pending)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Block, FreeSlot, Goal } from '@ospa/contract'
 import { useLoad } from './api'
-import { BlockButton, ScheduleButton } from './Calendar'
+import { BlockButton, calendarNames, ScheduleButton } from './Calendar'
 import { dateLabel, duration, monthDay, shanghai, time, today, weekday } from './dates'
 import { OkrButton } from './Okr'
 import { ProjectButton, ReviewButton } from './Projects'
@@ -12,7 +12,7 @@ function AgendaRow({ block }: { block: Block }) {
   const { busy, save, feedback } = useWrite()
   const done = block.status === 'done'
   return <div className="row">
-    <span className="time">{time(block.start)}–{time(block.end)}</span>
+    <span className="time">{block.allDay ? '全天' : time(block.start) + '–' + time(block.end)}</span>
     <div className="grow">
       <BlockButton block={block} />
       {!block.busyOnly && <div className="meta">{block.task?.title ?? block.goal?.title}
@@ -20,7 +20,7 @@ function AgendaRow({ block }: { block: Block }) {
       </div>}
       {feedback}
     </div>
-    {!block.busyOnly && (block.source === 'feishu' ? <span className="tag meet">飞书会议</span>
+    {!block.busyOnly && (block.source !== 'app' ? <span className="tag meet">{calendarNames[block.source]}</span>
       : done ? <span className="tag">已完成</span>
       : block.canEdit && <button className="btn text" disabled={busy} onClick={() =>
         save('PATCH /api/blocks/:id', { params: { id: block.id }, body: { status: 'done', version: block.version } },
@@ -47,6 +47,7 @@ function plannedMinutes(date: string, blocks: Block[]) {
   let until = start
   let total = 0
   for (const block of blocks) {
+    if (block.allDay) continue
     const end = Math.min(Date.parse(block.end), start + 86_400_000)
     total += Math.max(0, end - Math.max(until, Date.parse(block.start)))
     until = Math.max(until, end)
@@ -58,10 +59,11 @@ export function Today() {
   const me = useMe()
   const [creating, setCreating] = useState(false)
   const [closing, setClosing] = useState(false)
-  const state = useLoad('GET /api/today')
+  const state = useLoad('GET /api/today', undefined, { poll: true })
   const data = state.data
   const date = data?.date ?? today()
-  const blocks = data?.blocks.filter(b => b.status !== 'cancelled').sort((a, b) => Date.parse(a.start) - Date.parse(b.start)) ?? []
+  const blocks = data?.blocks.filter(b => b.status !== 'cancelled')
+    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || Date.parse(a.start) - Date.parse(b.start)) ?? []
   const minutes = plannedMinutes(date, blocks)
   const nextMinute = Math.ceil(Date.now() / 60_000) * 60_000
   const slots = data?.freeSlots.filter(s => Date.parse(s.end) - nextMinute >= 30 * 60_000) ?? []

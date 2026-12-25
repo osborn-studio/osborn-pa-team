@@ -10,15 +10,14 @@ import { authPage, authRoutes } from './auth.js'
 import { blockRoutes } from './blocks.js'
 import { cliRoutes } from './cli-login.js'
 import type { Config } from './config.js'
+import { connectionRoutes } from './connections.js'
 import type { Db } from './db/index.js'
-import type { Events } from './feishu/events.js'
 import { importRoutes } from './import-personal.js'
 import { log, type Logger } from './log.js'
 import { memberRoutes } from './members.js'
 import { okrRoutes } from './okr.js'
 import { overviewRoutes } from './overview.js'
 import { planningRoutes } from './planning.js'
-import { probeRoutes } from './probe.js'
 import { projectRoutes } from './projects.js'
 import { isBearer } from './session.js'
 import { registerShift } from './shift.js'
@@ -29,7 +28,6 @@ export interface Deps {
   fetch: typeof globalThis.fetch
   now: () => Date
   log: Logger
-  events: Events
 }
 
 const csp = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'self' https://*.feishu.cn"
@@ -104,8 +102,8 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
     }
   })
   authRoutes(app, deps)
-  probeRoutes(app, deps)
   const route = registerApi(app, deps)
+  connectionRoutes(route)
   memberRoutes(route)
   okrRoutes(route)
   planningRoutes(route)

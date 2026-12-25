@@ -28,7 +28,7 @@ beforeAll(() => {
   for (const [name, data] of Object.entries(files)) writeFileSync(join(root, name), data)
   writeFileSync(join(root, 'small.js'), 'x'.repeat(1024))
   execFileSync(process.execPath, [resolve(import.meta.dirname, '../../web/precompress.mjs'), root])
-  site = buildApp({ config: { ...config, webDist: root }, db, now, fetch: api.fetch, events: { status: () => 'down' } })
+  site = buildApp({ config: { ...config, webDist: root }, db, now, fetch: api.fetch })
 })
 
 afterAll(async () => {

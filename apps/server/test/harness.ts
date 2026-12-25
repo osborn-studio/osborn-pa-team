@@ -17,7 +17,6 @@ export const lines: string[] = []
 const app = buildApp({
   log: createLogger(line => lines.push(line)),
   config, db, now, fetch: (...args) => api.fetch(...args),
-  events: { status: org => org === 'dm' ? 'connected' : 'down' },
 })
 const session = '__Host-ospa_session'
 const login = '__Host-ospa_login'
@@ -56,9 +55,9 @@ function callback(flow: { state: string, cookies: Record<string, string> }, extr
   return app.inject({ url: '/auth/feishu/callback?state=' + flow.state + '&' + extra, cookies: flow.cookies })
 }
 
-function approve(user = profile) {
+function approve(user = profile, scope = 'offline_access calendar:calendar:readonly') {
   api.reply({ code: 0, access_token: 'access', refresh_token: 'refresh', expires_in: 7200,
-    refresh_token_expires_in: 86400, scope: 'offline_access calendar:calendar:readonly' })
+    refresh_token_expires_in: 86400, scope })
   api.reply({ code: 0, data: user })
 }
 

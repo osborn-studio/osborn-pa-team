@@ -56,6 +56,8 @@ header .end{margin-left:auto;display:flex;gap:8px;align-items:center}
 .calgrid{display:grid;grid-template-columns:48px repeat(5,minmax(104px,1fr));min-width:600px}
 .dh{padding:9px 8px;border-bottom:1px solid var(--line);border-left:1px solid var(--line);font-size:12.5px;color:var(--mute)}
 .dh.now{color:var(--accent);font-weight:650}
+.allday{display:flex;flex-direction:column;gap:4px;padding:4px;border-left:1px solid var(--line);min-width:0}
+.allday .ev{position:static}
 .hours{position:relative;height:540px}
 .hours span{position:absolute;right:7px;font-size:11.5px;color:var(--mute);transform:translateY(-50%);font-variant-numeric:tabular-nums}
 .day{position:relative;border-left:1px solid var(--line);background:repeating-linear-gradient(var(--line) 0 1px,transparent 1px 54px)}
@@ -143,6 +145,8 @@ nav .more{display:none}
 .calendar,.calendar .calwrap>div,.calendar .calwrap aside{min-width:0}
 .calendar .end{flex-wrap:wrap}
 .calendar .calgrid{min-width:0}
+.calendar .calgrid.week{min-width:min-content}
+.calgrid.week>.axis,.calgrid.week>.hours{position:sticky;left:0;background:var(--panel);z-index:2}
 .calendar .drag{display:block;text-align:left;width:100%}
 .calendar .drag .meta{display:block}
 .calendar .ev{min-height:40px;white-space:nowrap;text-overflow:ellipsis;right:auto}

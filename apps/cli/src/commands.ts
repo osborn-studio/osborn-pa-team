@@ -107,7 +107,8 @@ async function conflict(api: Client, id: string, before: object, current: Curren
   const summary = latest ? `${latest.actor.name} 最近修改了 ${changed.join('、') || '这条记录'}` : '这条记录已被修改'
   const values = [...new Set([...changed, ...diff])].map(key => {
     const value = Reflect.get(current, key)
-    return value === undefined || key === 'note' ? key : key + ' = ' + JSON.stringify(value)
+    return value === undefined || typeof value === 'object' || ['title', 'note', 'url'].includes(key)
+      ? key : key + ' = ' + JSON.stringify(value)
   })
   return `${summary}。最新版本 ${current.version}  ${values.join('、')}`.trimEnd()
 }
@@ -153,7 +154,9 @@ export async function run(args: Args, log: (line: string) => void, protect: (sec
   switch (command) {
     case 'login': return api.login(log)
     case 'logout': return api.logout()
+    case 'me':
     case 'whoami': return api.call('GET /api/me')
+    case 'sync': return api.call('POST /api/calendar/sync')
     case 'import personal':
       if (!args.dryRun) api.requireLogin()
       return importPersonal({ ...fields, fromServer: fields['from-server'], dryRun: args.dryRun },

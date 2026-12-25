@@ -19,7 +19,8 @@ const { db, close } = database()
 beforeAll(async () => { await migrate(db) }, 20000)
 beforeEach(async () => { lines.length = 0; await db.query('TRUNCATE probe_events') })
 afterAll(close)
-const now = () => new Date('2026-12-22T10:00:01Z')
+let time = Date.parse('2026-12-22T10:00:01Z')
+const now = () => new Date(time)
 const dispatcher = new CalendarDispatcher(db, { slug: 'dm', tenantKey: 'tenant' }, now, log)
 const header = {
   event_type: 'calendar.calendar.event.changed_v4', tenant_key: 'tenant',
@@ -40,15 +41,23 @@ it('ignores wrong header tenant even if the event body claims the right tenant',
   expect((await db.query('select * from probe_events')).rows).toHaveLength(0)
 })
 
-it('records each user, delivery timestamps and event id presence', async () => {
+it('requests a round only for named people in this company and keeps the first request time', async () => {
+  await db.query(`INSERT INTO users (org, open_id, name, last_login_at)
+    VALUES ('dm', 'a', 'A', now()), ('dm', 'b', 'B', now()), ('dm', 'c', 'C', now()), ('other', 'a', 'A', now());
+    INSERT INTO calendar_connections (org, user_id, can_write)
+      SELECT org, id, false FROM users;`)
+  const first = now()
   await dispatcher.invoke({ schema: '2.0', header, event })
-  expect(JSON.parse(lines[0]!)).toEqual({ event: 'event.recorded', org: 'dm', level: 'info', time: expect.any(String) })
-  expect((await db.query('select * from probe_events order by open_id')).rows).toMatchObject(
-    ['a', 'b'].map(open_id => ({
-      org: 'dm', open_id, event_type: header.event_type, change_type: 'create',
-      has_event_id: true, received_at: now(), feishu_created_at: new Date(Number(header.create_time)),
-    })),
-  )
+  time += 900
+  await dispatcher.invoke({ schema: '2.0', header, event })
+  await dispatcher.invoke({ schema: '2.0', header: { ...header, tenant_key: 'wrong' },
+    event: { user_id_list: [{ open_id: 'c' }] } })
+  expect((await db.query(`SELECT u.org, u.open_id, requested_at FROM calendar_connections c
+    JOIN users u ON u.id = c.user_id ORDER BY u.org, u.open_id`)).rows).toEqual([
+    { org: 'dm', open_id: 'a', requested_at: first }, { org: 'dm', open_id: 'b', requested_at: first },
+    { org: 'dm', open_id: 'c', requested_at: null }, { org: 'other', open_id: 'a', requested_at: null },
+  ])
+  expect((await db.query('SELECT * FROM probe_events')).rows).toHaveLength(0)
 })
 
 it('contains storage errors', async () => {

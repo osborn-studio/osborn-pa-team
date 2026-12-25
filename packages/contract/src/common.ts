@@ -59,6 +59,21 @@ export function listOf<T extends z.ZodType>(item: T, max = 200) {
   return z.strictObject({ items: z.array(item).max(max), nextCursor: z.string().min(1).nullable() })
 }
 
+export function parseResponse<T>(schema: z.ZodType<T>, value: unknown) {
+  const result = schema.safeParse(value)
+  if (result.success) return result
+  const { issues } = result.error
+  if (!issues.every(issue => issue.code === 'unrecognized_keys')) return result
+
+  const copy = structuredClone(value) as Record<PropertyKey, unknown>
+  for (const { path, keys } of issues) {
+    let target = copy
+    for (const key of path) target = target[key] as typeof copy
+    for (const key of keys) delete target[key]
+  }
+  return schema.safeParse(copy)
+}
+
 export const count = z.int().nonnegative()
 export const rating = count.max(100)
 export const progress = z.number().min(0).max(1)

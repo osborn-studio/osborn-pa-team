@@ -2,8 +2,8 @@ import { z } from 'zod'
 import { oauthError } from './feishu/http.js'
 
 const event = z.enum([
-  'login.ok', 'login.failed', 'calendar.ok', 'calendar.failed', 'subscribe.ok', 'subscribe.failed',
-  'request.failed', 'event.recorded', 'event.ignored', 'event.failed', 'ws.error', 'ws.connected',
+  'login.ok', 'login.failed', 'calendar.ok', 'calendar.failed', 'sync.changed', 'sync.failed',
+  'request.failed', 'event.ignored', 'event.failed', 'ws.error', 'ws.connected',
   'ws.reconnecting', 'server.failed', 'database.failed',
 ])
 const authStage = z.enum([
@@ -12,10 +12,14 @@ const authStage = z.enum([
 export type AuthStage = z.infer<typeof authStage>
 
 // Never serialize the caller's object. Strip extra keys and reject non-scalar values.
+const count = z.int().nonnegative().optional()
 const fields = z.object({
   org: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
+  userId: z.uuid().optional(),
+  imported: count, updated: count, removed: count, pulled: count, pushed: count,
   purpose: z.enum(['login', 'calendar']).optional(),
-  stage: authStage.or(z.enum(['primary', 'subscribe', 'shape', 'config', 'database', 'migrate', 'listen'])).optional(),
+  stage: authStage.or(z.enum(['token', 'primary', 'subscribe', 'view', 'get', 'apply',
+    'create', 'patch', 'remove', 'finish', 'shape', 'config', 'database', 'migrate', 'listen'])).optional(),
   feishuCode: z.int().optional(),
   feishuError: oauthError.optional(),
   errorName: z.enum(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'URIError',

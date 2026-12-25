@@ -30,7 +30,8 @@ it('binds PKCE and org to the attempt, then sets a hashed 30-day session', async
   const person = { id: rows[0]!.user_id, name: '小王', avatarUrl: profile.avatar_url }
   const me = await app.inject({ url: '/api/me', cookies: { [session]: cookie.value } })
   expect(me.json()).toEqual({
-    ...person, org: 'dm', orgName: '町萌', calendarConnected: false, role: 'manager', canSeeMe: [person],
+    ...person, org: 'dm', orgName: '町萌', role: 'manager', canSeeMe: [person],
+    calendar: { status: 'off', lastSyncAt: null, failing: false },
   })
   expect(await counts()).toEqual({ users: 1, sessions: 1, tokens: 0 })
 })
@@ -87,7 +88,7 @@ it('writes nothing for a foreign tenant', async () => {
 it('uses the selected org for both exchange and tenant validation with multiple orgs', async () => {
   const second = loadConfig({ ...env, ORGS: 'dm,two', ORG_TWO_NAME: 'Two', ORG_TWO_APP_ID: 'cli_two',
     ORG_TWO_APP_SECRET: 'secret-two', ORG_TWO_TENANT_KEY: 'tenant-two' })
-  const multi = buildApp({ config: second, db, now, fetch: api.fetch, events: { status: () => 'down' } })
+  const multi = buildApp({ config: second, db, now, fetch: api.fetch })
   try {
     expect((await multi.inject('/auth/feishu/start')).statusCode).toBe(404)
     const start = await multi.inject('/auth/feishu/start?org=two')

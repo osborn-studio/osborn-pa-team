@@ -57,3 +57,14 @@ it('does not expose a credential echoed as the OAuth error identifier', async ()
   const failure = exchangeCode({ ...grant, code: 'private_token' }, api.fetch)
   await expect(failure).rejects.toMatchObject({ code: 99, error: undefined })
 })
+
+it('preserves status and retry seconds even without a JSON error body', async () => {
+  const headers = { 'x-ogw-ratelimit-reset': '36' }
+  await expect(exchangeCode(grant, async () => new Response('private', { status: 429, headers })))
+    .rejects.toMatchObject({ status: 429, retryAfter: 36 })
+  await expect(exchangeCode(grant, async () => Response.json({ code: 190004 }, { headers })))
+    .rejects.toMatchObject({ status: 200, code: 190004, retryAfter: 36 })
+  await expect(exchangeCode(grant, async () => new Response('', {
+    status: 503, headers: { 'x-ogw-ratelimit-reset': 'private' },
+  }))).rejects.toMatchObject({ status: 503, retryAfter: undefined })
+})

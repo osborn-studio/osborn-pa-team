@@ -23,12 +23,14 @@ it('rejects calendar consent from another person or without a live session', asy
   expect(await counts()).toEqual({ users: 1, sessions: 1, tokens: 0 })
 })
 
-it('stores encrypted calendar consent and subscribes using the primary calendar', async () => {
+it('stores encrypted consent, reports the granted scope and removes the probe routes', async () => {
   const cookies = await signIn()
-  const subscribe = () => app.inject({ url: '/api/probe/subscribe', method: 'POST', cookies, headers: { origin } })
-  expect((await subscribe()).statusCode).toBe(403)
+  const headers = { origin, 'idempotency-key': 'calendar-sync' }
+  const me = async () => (await app.inject({ url: '/api/me', cookies })).json().calendar
+  expect(await me()).toEqual({ status: 'off', lastSyncAt: null, failing: false })
+  expect((await app.inject({ url: '/api/calendar/sync', method: 'POST', cookies, headers })).statusCode).toBe(403)
   const flow = await start(cookies)
-  expect(flow.params.get('scope')).toBe('offline_access calendar:calendar:readonly')
+  expect(flow.params.get('scope')).toBe('offline_access calendar:calendar')
   approve()
   expect((await callback(flow)).headers.location).toBe('/')
   const { rows: [row] } = await db.query<{
@@ -38,36 +40,12 @@ it('stores encrypted calendar consent and subscribes using the primary calendar'
     access_expires_at: new Date(time + 7200_000), refresh_expires_at: new Date(time + 86400_000) })
   expect(unseal(config.tokenKey, row!.user_id, row!.access_token_enc)).toBe('access')
   expect(unseal(config.tokenKey, row!.user_id, row!.refresh_token_enc)).toBe('refresh')
-  expect((await app.inject({ url: '/api/me', cookies })).json().calendarConnected).toBe(true)
-  api.reply({ code: 0, data: { calendars: [{ calendar: { calendar_id: 'abc/def' } }] } })
-  api.reply({ code: 0 })
-  expect((await subscribe()).statusCode).toBe(204)
-  expect(lines.map(line => JSON.parse(line).event)).toEqual(['login.ok', 'calendar.ok', 'subscribe.ok'])
-  expect(api.requests.slice(-2).map(r => [r.method, r.url, r.headers.get('authorization')]))
-    .toEqual(['primary', 'abc%2Fdef/events/subscription'].map(path =>
-      ['POST', 'https://open.feishu.cn/open-apis/calendar/v4/calendars/' + path, 'Bearer access']))
-  api.reply({ code: 41 })
-  expect((await subscribe()).statusCode).toBe(502)
-  api.reply({ code: 0, data: { calendars: [{ calendar: { calendar_id: 'abc' } }] } })
-  api.reply({ code: 42 })
-  expect((await subscribe()).statusCode).toBe(502)
-  expect(lines.slice(-2).map(line => JSON.parse(line))).toMatchObject([
-    { event: 'subscribe.failed', stage: 'primary', feishuCode: 41 },
-    { event: 'subscribe.failed', stage: 'subscribe', feishuCode: 42 },
-  ])
-})
-
-it('exposes only the five latest events for this org and user', async () => {
-  const cookies = await signIn()
-  for (const [org, id, kind] of [...Array.from({ length: 6 }, (_, i) => ['dm', 'ou1', String(i)]),
-    ['dm', 'ou2', 'foreign'], ['other', 'ou1', 'foreign']]) {
-    await db.query(`INSERT INTO probe_events (org, open_id, change_type, event_type, has_event_id, received_at)
-      VALUES ($1, $2, $3, 'event', false, $4)`, [org, id, kind, advance(1)])
-  }
-  const response = await app.inject({ url: '/api/probe', cookies })
-  expect(response.json()).toMatchObject({
-    connection: 'connected', lastEvents: ['5', '4', '3', '2', '1'].map(changeType => ({ changeType })),
-  })
+  advance(7200_000)
+  expect(await me()).toEqual({ status: 'read', lastSyncAt: null, failing: false })
+  expect((await app.inject({ url: '/api/calendar/sync', method: 'POST', cookies, headers })).statusCode).toBe(204)
+  expect((await app.inject({ url: '/api/probe', cookies })).statusCode).toBe(404)
+  expect((await app.inject({ url: '/api/probe/subscribe', method: 'POST', cookies, headers })).statusCode).toBe(404)
+  expect(lines.map(line => JSON.parse(line).event)).toEqual(['login.ok', 'calendar.ok'])
 })
 
 it('issues fresh login tokens and refuses consent after switching users in the browser', async () => {
@@ -95,16 +73,4 @@ it('does not replace existing consent after a tenant mismatch', async () => {
   approve({ ...profile, tenant_key: 'wrong' })
   expect((await callback(await start(cookies))).statusCode).toBe(403)
   expect(await db.query('SELECT * FROM feishu_tokens')).toEqual(before)
-})
-
-it('does not send expired calendar credentials upstream', async () => {
-  const cookies = await signIn()
-  approve()
-  expect((await callback(await start(cookies))).headers.location).toBe('/')
-  advance(7200_000)
-  expect((await app.inject({ url: '/api/me', cookies })).json().calendarConnected).toBe(false)
-  const before = api.requests.length
-  const response = await app.inject({ method: 'POST', url: '/api/probe/subscribe', cookies, headers: { origin } })
-  expect(response.statusCode).toBe(403)
-  expect(api.requests).toHaveLength(before)
 })

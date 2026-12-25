@@ -11,7 +11,7 @@ import type { AuthStage } from './log.js'
 import { saveTokens } from './tokens.js'
 
 const callback = '/auth/feishu/callback'
-const calendarScopes = ['offline_access', 'calendar:calendar:readonly']
+const calendarScopes = ['offline_access', 'calendar:calendar']
 const failed = '/?login=failed'
 const attemptSeconds = 600
 

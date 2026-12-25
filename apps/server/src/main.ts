@@ -1,4 +1,5 @@
 import { buildApp } from './app.js'
+import { startSync } from './calendar-sync.js'
 import { ConfigError, loadConfig } from './config.js'
 import { postgres } from './db/index.js'
 import { migrate } from './db/migrate.js'
@@ -19,14 +20,20 @@ try {
     stage = 'listen'
     const events = startEvents(config.orgs.values(), db, now)
     try {
-      const app = buildApp({ config, db, fetch, now, events })
+      const deps = { config, db, fetch, now, log }
+      const app = buildApp(deps)
       const shutdown = new Promise<void>(resolve => {
         process.once('SIGTERM', () => resolve())
         process.once('SIGINT', () => resolve())
       })
       try {
         await app.listen({ host: '0.0.0.0', port: config.port })
-        await shutdown
+        const sync = startSync(deps)
+        try {
+          await shutdown
+        } finally {
+          await sync.close()
+        }
       } finally {
         await app.close()
       }

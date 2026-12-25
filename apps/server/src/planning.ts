@@ -62,7 +62,7 @@ async function common(ctx: Context, type: Work, body: CreateGoal | UpdateGoal | 
 }
 
 export async function writeGoal(ctx: Context, body: CreateGoal | UpdateGoal, id?: string) {
-  if (body.parentId || body.projectId || body.keyResultId) await lockTree(ctx)
+  if (body.parentId || body.projectId || body.keyResultId || (id && body.title)) await lockTree(ctx)
   const before = 'version' in body ? await edit(ctx, 'goal', id!, body.version) : undefined
   const fields = await common(ctx, 'goal', body, before)
   const owner = body.ownerId ? await memberId(ctx.tx, body.ownerId, true) : before?.owner_id ?? ctx.user.id
@@ -77,7 +77,7 @@ export async function writeGoal(ctx: Context, body: CreateGoal | UpdateGoal, id?
 }
 
 async function writeTask(ctx: Context, body: CreateTask | UpdateTask, id?: string) {
-  if (body.parentId || body.goalId || body.projectId || body.keyResultId) await lockTree(ctx)
+  if (body.parentId || body.goalId || body.projectId || body.keyResultId || (id && body.title)) await lockTree(ctx)
   const before = 'version' in body ? await edit(ctx, 'task', id!, body.version) : undefined
   if (before && ((body.assigneeId && body.assigneeId.toLowerCase() !== before.assignee_id)
     || (body.visibility && body.visibility !== before.visibility))) {

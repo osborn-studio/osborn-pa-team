@@ -37,7 +37,7 @@ docker compose --env-file ./compose.env logs -f tailscale
 
 在 Tailscale 后台启用 MagicDNS 和 HTTPS 证书。从设备列表复制 osborn-pa 的完整域名。只共享这个节点，在访问规则中只允许受邀用户访问该节点的 TCP 443，检查是否有更宽的授权。保持 Funnel 关闭。
 
-以伴圆为例，飞书工作台入口填 `https://完整域名/?org=banyuan`，回调地址填 `https://完整域名/auth/feishu/callback`。开通 offline_access 和 calendar:calendar:readonly 权限，用长连接订阅 calendar.calendar.event.changed_v4 并发布应用。
+以伴圆为例，飞书工作台入口填 `https://完整域名/?org=banyuan`，回调地址填 `https://完整域名/auth/feishu/callback`。开通 offline_access 和 calendar:calendar 用户权限（后者用于把安排写进飞书日历），用长连接订阅 calendar.calendar.event.changed_v4 并发布应用。
 
 PUBLIC_ORIGIN 填 https://完整域名，末尾不加斜杠。ORGS 填 banyuan。所有值直接输入一行，不加引号。
 
@@ -73,7 +73,7 @@ read -rp '新提交号：' sha
 ./deploy.sh switch "$sha"
 ```
 
-演练从备份恢复临时库，独立容器只连数据库内网，不用正式飞书凭据。备份含用户数据，只保留最新 10 份 `ospa-before-*.dump`。若重新构建了镜像，请重新演练。切换失败会自动回滚并复查健康状态。切换成功后验证登录和日历推送。
+演练从备份恢复临时库，独立容器只连数据库内网，不用正式飞书凭据。备份含用户数据，只保留最新 10 份 `ospa-before-*.dump`。若重新构建了镜像，请重新演练。切换失败会自动回滚并复查健康状态。切换成功后验证登录和日历同步：设置页的「上次同步」应在一分钟内更新，应用日志里不应持续出现 `sync.failed`。
 
 ## 回滚
 
@@ -83,4 +83,10 @@ read -rp '新提交号：' sha
 set -euo pipefail
 cd ~/osborn-pa
 ./deploy.sh switch "$(sed -n 's/^IMAGE_TAG=//p' compose.previous)"
+```
+
+退到 `ca52fa9` 或更早的版本后，还要删除已导入的飞书日程副本，旧版本不认识跨天的日程，日历页会报错。飞书里的原日程不受影响，重新升级后会再次导入：
+
+```bash
+docker compose --env-file ./compose.env exec -T db psql -X -U ospa ospa -c "UPDATE blocks SET deleted_at = now(), title = NULL, remote_id = NULL, url = NULL WHERE source = 'feishu' AND deleted_at IS NULL"
 ```

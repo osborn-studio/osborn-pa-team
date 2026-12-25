@@ -1,15 +1,20 @@
-import type { Activity, Member, Person } from '@ospa/contract'
+import type { Activity, CalendarState, Member, Person } from '@ospa/contract'
 import { lookup, matches, person, readable, requireWrite, tables, type Kind } from './access.js'
 import { ApiFailure, type Context, type Register } from './api.js'
 import { activity, page } from './records.js'
 
 export async function me({ tx, user }: Context) {
+  const { rows: [calendar] } = await tx.query<CalendarState>(`
+    SELECT CASE WHEN status = 'expired' THEN 'expired' WHEN can_write THEN 'write' ELSE 'read' END AS status,
+      to_jsonb(last_sync_at) AS "lastSyncAt", failures > 0 AS failing
+    FROM calendar_connections WHERE user_id = $1`, [user.id])
   const { rows } = await tx.query<Person>(`
     SELECT id, name, avatar_url AS "avatarUrl" FROM users m
     WHERE ${readable('member', 'm')} AND active AND role = 'manager' ORDER BY name, id`)
   return {
     id: user.id, name: user.name, avatarUrl: user.avatar_url, role: user.role, org: user.org.slug,
-    orgName: user.org.name, canSeeMe: rows, calendarConnected: user.calendar_connected,
+    orgName: user.org.name, canSeeMe: rows,
+    calendar: calendar ?? { status: 'off' as const, lastSyncAt: null, failing: false },
   }
 }
 

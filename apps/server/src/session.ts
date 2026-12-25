@@ -19,7 +19,6 @@ interface UserRow {
   role: Role
   name: string
   avatar_url: string | null
-  calendar_connected: boolean
   token_id: string | null
 }
 
@@ -32,9 +31,7 @@ export async function currentUser({ db, now, config }: Deps, req: FastifyRequest
   const token = bearer ? /^Bearer +(ospa_\S+)$/i.exec(req.headers.authorization!)?.[1] : req.cookies[sessionCookie]
   if (!token) return
   const { rows: [user] } = await db.query<UserRow>(`
-    SELECT u.id, u.org, u.open_id, u.name, u.avatar_url, u.role, ${bearer ? 's.id' : 'NULL'} AS token_id,
-      EXISTS (SELECT 1 FROM feishu_tokens t WHERE t.user_id = u.id AND t.access_expires_at > $2)
-        AS calendar_connected
+    SELECT u.id, u.org, u.open_id, u.name, u.avatar_url, u.role, ${bearer ? 's.id' : 'NULL'} AS token_id
     FROM ${bearer ? 'cli_tokens' : 'sessions'} s JOIN users u ON u.id = s.user_id AND u.org = s.org
     WHERE u.active AND s.token_hash = $1 AND s.expires_at > $2 ${bearer ? 'AND s.revoked_at IS NULL' : ''}`,
   [hash(token), now()])

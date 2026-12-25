@@ -11,7 +11,8 @@ export const token = 'ospa_' + 'a'.repeat(43)
 export const personal = 'personal_secret_to_protect'
 export const person = { id: '54d1762b-bf53-46cd-9ed4-37807b5c4b55', name: '张三', avatarUrl: null }
 export const member = { ...person, role: 'member', active: true, lastActiveAt: null }
-export const me = { ...person, role: 'member', org: 'a', orgName: '公司', calendarConnected: false, canSeeMe: [] }
+export const me = { ...person, role: 'member', org: 'a', orgName: '公司', canSeeMe: [],
+  calendar: { status: 'off', lastSyncAt: null, failing: false } }
 export const start = '2026-12-24T06:00:00Z'
 export const metadata = {
   id: '063f2666-5da8-4680-8e54-7ec955d96a32', version: 1, createdAt: start, updatedAt: start, canEdit: true,
@@ -26,6 +27,7 @@ interface Call {
 interface Reply {
   status?: number
   data?: unknown
+  raw?: string
 }
 
 function response(route: string, status: number, data: unknown) {
@@ -64,11 +66,11 @@ export async function fake(reply: (call: Call) => Reply = () => { throw new Erro
       if (req.method !== 'GET' && !route.startsWith('POST /api/agent/') && !/^POST \/api\/cli\/(login|token)$/.test(route)) {
         IdempotencyKey.parse(req.headers['idempotency-key'])
       }
-      const { data, status = 200 } = reply(call)
+      const { data, status = 200, raw } = reply(call)
       if (status === 0) return res.destroy()
-      const parsed = response(route, status, data)
+      const payload = raw ?? JSON.stringify(response(route, status, data))
       res.writeHead(status, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(parsed))
+      res.end(payload)
     } catch (err) {
       failures.push(err)
       res.destroy()

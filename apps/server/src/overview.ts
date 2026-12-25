@@ -35,7 +35,7 @@ export function overviewRoutes(route: Register) {
     const date = query.date ?? wallParts(now).date
     const owner = query.user ? await memberId(tx, query.user) : user.id
     const schedule = await blocks(ctx, `b.owner_id = $1 AND b.status <> 'cancelled'
-      AND b.start_at > $2::timestamptz - interval '24 hours' AND b.start_at < $3 AND b.end_at > $2`,
+      AND b.start_at < $3 AND b.end_at > $2`,
     [owner, date + 'T00:00:00+08:00', addDays(date, 1) + 'T00:00:00+08:00'])
     const list = await goals(ctx, `w.owner_id = $1 AND w.status = 'open'
       AND (w.bucket = 'today' OR w.due_date <= $2)`, [owner, date])

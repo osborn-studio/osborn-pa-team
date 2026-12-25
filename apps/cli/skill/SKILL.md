@@ -1,6 +1,6 @@
 ---
 name: osborn-pa-team
-description: 当用户提到 Osborn PA 团队版、OSPA 或 ospa，或要查看、安排、修改自己在其中的日程、目标、任务、项目、OKR，了解同事什么时候有空、团队进展如何时使用。Use when the user asks about schedule, goals, tasks, projects, OKRs or team progress in Osborn PA Team (the ospa command). 不适用于飞书日历和飞书任务本身，也不适用于 Osborn PA 个人版。
+description: 当用户提到 Osborn PA 团队版、OSPA 或 ospa，或要查看、安排、修改自己在其中的日程、目标、任务、项目、OKR，同步飞书日历，了解同事什么时候有空、团队进展如何时使用。Use when the user asks about schedule, goals, tasks, projects, OKRs or team progress in Osborn PA Team (the ospa command). 不适用于直接修改飞书日程、飞书任务或操作 Osborn PA 个人版。
 license: MIT
 compatibility: 需要能执行本机命令、Node.js 22 以上，并能连上公司的 Osborn PA 团队版服务器。
 ---
@@ -11,7 +11,7 @@ compatibility: 需要能执行本机命令、Node.js 22 以上，并能连上公
 
 ## 先确认能用
 
-运行 `ospa whoami`，显示姓名就可以开始。
+运行 `ospa me`（也可用 `ospa whoami`），显示姓名就可以开始。
 
 | 情况 | 处理 |
 | --- | --- |
@@ -58,6 +58,8 @@ compatibility: 需要能执行本机命令、Node.js 22 以上，并能连上公
 
 | 要做什么 | 命令 |
 | --- | --- |
+| 查看账号和飞书日历状态 | `ospa me` |
+| 立即同步飞书日历，重试失败的日程 | `ospa sync` |
 | 今天的日程、任务和空闲时间 | `ospa today` |
 | 本周或某天的日程 | `ospa cal --week`，`ospa cal --date 2026-12-24` |
 | 同事什么时候有空 | `ospa cal --date 2026-12-24 --user 张三` |
@@ -75,6 +77,8 @@ compatibility: 需要能执行本机命令、Node.js 22 以上，并能连上公
 | 团队进展 | `ospa team`，`ospa team 张三 --week` |
 
 - 编号：G 目标，T 任务，P 项目，O 和 K 是 OKR。日程用 `ospa cal` 最后一列的长编号。
+- 来源为「飞书」或「谷歌」的日程是只读的，请用户在原日历中修改。
+- 「待同步」和「同步失败」表示日程还没写进飞书。`ospa sync` 只表示已开始同步。未连接或授权已失效时，请用户在网页「设置 → 飞书日历」里授权。
 - `--bucket`：`inbox` `today` `tomorrow` `this_week` `next_week` `this_month` `next_month` `this_year` `lifetime`
 - `--visibility`：`private` 仅自己，`managers` 上级，`project` 项目成员，`org` 全公司。
 - 其他选项看 `ospa <命令> --help`。需要准确字段时加 `--json`。

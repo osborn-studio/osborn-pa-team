@@ -12,6 +12,8 @@ const label = {
   planned: '已安排', not_started: '未开始', active: '进行中', dropped: '已放弃',
   on_track: '正常', at_risk: '有风险', off_track: '偏离目标',
   private: '私人', managers: '上级可见', project: '项目可见', org: '全公司',
+  app: '', feishu: '飞书', google: '谷歌', pending: '待同步', failed: '同步失败',
+  off: '未连接', read: '只读', write: '双向同步', expired: '授权已失效',
 }
 const role = (value: Role) => value === 'manager' ? '负责人' : '成员'
 const percent = (n: number | null) => n === null ? '—' : Math.round(n * 100) + '%'
@@ -54,9 +56,20 @@ function projects(items: Project[]) {
 }
 
 function blocks(items: Block[]) {
-  return table(['开始', '结束', '姓名', '日程', '状态', '编号'],
-    items.map(b => [time(b.start), time(b.end), b.owner.name, b.busyOnly ? '忙碌' : b.title ?? '未命名',
-      b.busyOnly ? null : label[b.status], b.id]))
+  return table(['开始', '结束', '姓名', '日程', '来源', '状态', '编号'], items.map(b => {
+    let start = time(b.start), end = time(b.end)
+    if (b.allDay) {
+      const date = start.slice(0, 10)
+      // All-day end times are exclusive.
+      const last = clock.format(Date.parse(b.end) - 1).slice(0, 10)
+      start = date + ' 全天'
+      end = last === date ? '' : last
+    }
+    if (b.busyOnly) return [start, end, b.owner.name, '忙碌', '', null, b.id]
+    const status = b.sync === 'pending' || b.sync === 'failed' ? b.sync : b.status
+    const title = b.title ?? (b.source === 'google' ? '谷歌日历' : '未命名')
+    return [start, end, b.owner.name, title, label[b.source], label[status], b.id]
+  }))
 }
 
 function objectives(items: (Objective | KeyResult)[]) {
@@ -88,11 +101,18 @@ function render(command: string, data: unknown): string {
         ...r.warnings, r.path, r.nextStep ?? '')
     }
     case 'login':
+    case 'me':
     case 'whoami': {
       const me = data as Me
-      return lines(`${me.name}  ${me.orgName}  ${role(me.role)}`, me.canSeeMe.length > 0 &&
-        '可查看非私人内容的负责人  ' + me.canSeeMe.map(m => m.name).join('、'))
+      const { status, lastSyncAt, failing } = me.calendar
+      const active = status === 'read' || status === 'write'
+      return lines(`${me.name}  ${me.orgName}  ${role(me.role)}`,
+        me.canSeeMe.length > 0 && '可查看非私人内容的负责人  ' + me.canSeeMe.map(m => m.name).join('、'),
+        '飞书日历  ' + label[status],
+        active && (lastSyncAt ? '上次同步 ' + time(lastSyncAt) : '正在进行第一次同步'),
+        active && failing && '上次同步没有成功，系统会自动重试。')
     }
+    case 'sync': return '已开始同步'
     case 'logout': return '已退出登录'
     case 'members':
       return table(['姓名', '角色', '状态', '编号'],
