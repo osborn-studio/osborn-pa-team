@@ -43,8 +43,8 @@ Contract for the build of 2026-12-25. Where it differs from "Shared parts", this
 - Times are `{ timestamp, timezone }` in seconds, or `{ date }` for all-day events, where the end date is exclusive.
 - Create: query `idempotency_key` (32 to 128 characters, lifetime not documented). Without `vchat.vc_type: no_meeting` Feishu may add a video meeting. Without `reminders` there is none.
 - Patch is partial; `start_time` and `end_time` only work together. Delete takes `need_notification=false`.
-- `GET …/events/:id?need_attendee=true` returns attendees with `user_id` (open_id) and `rsvp_status`.
-- Gone: 193001 (not found), 193003 (deleted), or `status: cancelled`.
+- `GET …/events/:id?need_attendee=true` returns attendees with `user_id` (open_id) and `rsvp_status`. An empty list is left out, so a missing `attendees` means that nobody was invited. `items` in the view can be missing for the same reason.
+- Gone: 193000 or 193001 (not found), 193003 (deleted), or `status: cancelled`.
 - Limits: 1000 requests a minute and 50 a second per app; 429 or 190004, 190005, 190010 when exceeded, seconds to wait in the header `x-ogw-ratelimit-reset`.
 - Refresh: `POST /authen/v2/oauth/token` with `grant_type: refresh_token` (tokens from v2 must be refreshed with v2). The refresh token works once and the answer carries the next one. 20037, 20064, 20073, 20026, 20024, 20010, 20008, 20066: the person must authorise again. Everything else is temporary.
 - `calendar.calendar.event.changed_v4` names the affected people, not reliably the event. Changes are combined by Feishu within 3 seconds. Our own writes may trigger it too.
@@ -73,7 +73,7 @@ Rounds are due when `next_run_at` has passed, or one second after `requested_at`
 
 **Export.** Event for an `app` block with status `planned` or `done`: title as the owner sees it, else "时间块"; `free_busy_status: busy`; `visibility: default` only for `org` blocks and `private` for all others, because Feishu cannot limit a title to managers; `vchat.vc_type: no_meeting`; `need_notification: false`; no attendees; description "来自 Osborn PA 团队版" and the link `<origin>/?block=<id>#cal`. Only changed fields are patched; the description is never touched again. Blocks that ended before the window are not created in Feishu. After connecting with write access, blocks that end in the future are queued.
 
-A creation first stores `block_events` with a new `key`, uses it as `idempotency_key`, then stores the remote id. After a lost answer the next round first looks in the window for an event whose description contains the block's link and takes it over.
+A creation first stores `block_events` with a new `key`, uses it as `idempotency_key`, then stores the remote id. After a lost answer the next round first looks in the window for an event whose description contains the block's link and takes it over. A repeated creation sends the stored first content, because Feishu answers a known key with the first event; later changes follow as a patch.
 
 | Found for one of our events | Result |
 | --- | --- |
