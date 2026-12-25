@@ -10,6 +10,7 @@ const project = 'title outcome owner members lifecycle attention visibility due 
 const filters = page + ' status user project kr key-result q'
 const flags: Record<string, string> = {
   install: '', login: 'server', logout: '', me: '', whoami: '', members: page, search: page,
+  mcp: '', 'mcp config': '',
   today: 'date user', cal: page + ' week date user', sync: '', team: 'week from to period',
   'goal list': filters + ' owner bucket',
   'goal add': goal, 'goal show': '', 'goal edit': goal + ' status force',
@@ -39,6 +40,8 @@ options.help!.short = 'h'
 
 const help = `用法  ospa <命令> [选项] [--json]
   install  安装或更新 ospa，并给本机的 AI 工具装上使用说明
+  mcp  通过标准输入输出连接 MCP 服务
+  mcp config  显示 AI 工具的 MCP 配置和接入命令
   login [--server URL] | logout | members | search 关键词
   me（或 whoami）  查看账号和飞书日历状态
   today [--user 姓名] | cal [--week | --date 日期] [--user 姓名]
@@ -71,7 +74,7 @@ export function parse(args: string[]) {
   const { values, positionals, tokens } = parsed
   const group = positionals.shift() ?? ''
   const subcommand = ['goal', 'task', 'project', 'review', 'kr', 'block', 'import'].includes(group) ||
-    (group === 'okr' && positionals[0] === 'add')
+    (group === 'okr' && positionals[0] === 'add') || (group === 'mcp' && positionals[0] === 'config')
   const command = subcommand ? group + ' ' + (positionals.shift() ?? '') : group
   const allowed = Object.hasOwn(flags, command) ? flags[command]!.split(' ').filter(Boolean) : undefined
   if (values.help) {

@@ -6,7 +6,7 @@ import {
   CliLoginInfo, CliLoginRequest, CliLoginResponse, CliTokenList, CliTokenQuery,
   CliTokenRequest, CliTokenResponse, UserCodeParams,
 } from './cli.js'
-import { Me, Member, MemberList, MemberQuery, UpdateMember } from './members.js'
+import { App, AppKey, AppList, CreateApp, Me, Member, MemberList, MemberQuery, UpdateApp, UpdateMember } from './members.js'
 import {
   Checkin, CheckinList, CheckinQuery, CreateCheckin, CreateKeyResult, CreateObjective, KeyResult,
   Objective, ObjectiveList, ObjectiveQuery, UpdateKeyResult, UpdateObjective,
@@ -36,6 +36,11 @@ export const endpoints = {
   'DELETE /api/calendar': { response: NoContent },
   'GET /api/members': { query: MemberQuery, response: MemberList },
   'PATCH /api/members/:id': { ...byId, body: UpdateMember, response: Member },
+
+  'GET /api/apps': { response: AppList },
+  'POST /api/apps': { body: CreateApp, response: AppKey },
+  'PATCH /api/apps/:id': { ...byId, body: UpdateApp, response: App },
+  'POST /api/apps/:id/key': { ...byId, response: AppKey },
 
   'GET /api/objectives': { query: ObjectiveQuery, response: ObjectiveList },
   'POST /api/objectives': { ...post, body: CreateObjective, response: Objective },
@@ -90,3 +95,18 @@ export type Endpoints = {
     [Part in keyof typeof endpoints[Route]]: z.infer<typeof endpoints[Route][Part]>
   }
 }
+
+const read: readonly (keyof Endpoints)[] = [
+  'GET /api/me', 'GET /api/members', 'GET /api/objectives', 'GET /api/key-results/:id/checkins',
+  'GET /api/goals', 'GET /api/goals/:id', 'GET /api/tasks', 'GET /api/tasks/:id',
+  'GET /api/projects', 'GET /api/projects/:id', 'GET /api/projects/:id/reviews',
+  'GET /api/blocks', 'GET /api/today', 'GET /api/team', 'GET /api/activity', 'GET /api/search',
+]
+const write: readonly (keyof Endpoints)[] = [
+  ...read,
+  'POST /api/objectives', 'PATCH /api/objectives/:id', 'POST /api/objectives/:id/key-results',
+  'PATCH /api/key-results/:id', 'POST /api/key-results/:id/checkins',
+  'POST /api/goals', 'PATCH /api/goals/:id', 'POST /api/tasks', 'PATCH /api/tasks/:id',
+  'POST /api/projects', 'PATCH /api/projects/:id', 'POST /api/projects/:id/reviews',
+]
+export const appRoutes = { read, write } as const

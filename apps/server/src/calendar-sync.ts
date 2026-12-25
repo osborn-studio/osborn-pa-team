@@ -48,7 +48,7 @@ async function round(deps: Deps, userId: string) {
     return db.tx(async tx => {
       const { rows: [row] } = await tx.query<Connection & Omit<User, 'org' | 'token_id'>>(`
         SELECT c.org, c.can_write, c.calendar_id, c.subscribed_at, c.failures,
-          u.id, u.open_id, u.name, u.avatar_url, u.role
+          u.id, u.open_id, u.name, u.avatar_url, u.role, u.app_access AS app
         FROM calendar_connections c JOIN users u ON u.org = c.org AND u.id = c.user_id
         WHERE c.user_id = $1 AND c.status = 'ok' AND u.active FOR UPDATE OF c`, [userId])
       const company = row && config.orgs.get(row.org)

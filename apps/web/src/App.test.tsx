@@ -58,7 +58,7 @@ const task: Task = {
 const date = today()
 const slot = { start: date + 'T10:00:00+08:00', end: date + 'T11:00:00+08:00' }
 const busy = { id: crypto.randomUUID(), owner: other, ...slot, busyOnly: true, allDay: false }
-const member: Me = { ...me, role: 'member', canSeeMe: [other] }
+const member: Me = { ...me, role: 'member', canSeeMe: [{ ...other, app: false }] }
 
 async function click(name: string | RegExp) {
   fireEvent.click(await screen.findByRole('button', { name }))
@@ -233,7 +233,10 @@ it('成员在同事页面和设置中没有管理入口', async () => {
   await click('设置')
   await screen.findByRole('heading', { name: '命令行和 AI 工具' })
   expect(screen.queryByText('成员管理')).toBeNull()
-  expect(fetcher.mock.calls.some(([path]) => path === '/api/members')).toBe(false)
+  expect(screen.queryByText('对接其他产品')).toBeNull()
+  expect(screen.queryByText('新建对接')).toBeNull()
+  expect(fetcher.mock.calls.some(([path]) => path === '/api/members' || path === '/api/apps')).toBe(false)
+  expect(screen.getByText('ospa mcp config').parentElement?.textContent).toContain('MCP 设置')
 })
 
 it.each([

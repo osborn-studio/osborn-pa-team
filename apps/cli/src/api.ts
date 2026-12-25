@@ -71,12 +71,14 @@ export class Client {
   private token = process.env.OSPA_TOKEN || this.stored.token
   private server: string
 
-  constructor(server?: string) {
+  constructor(server?: string, protect?: (secret: string) => void) {
+    if (this.stored.token) protect?.(this.stored.token)
     this.server = serverUrl(server ?? (process.env.OSPA_SERVER || this.stored.server || defaultServer))
   }
 
   requireLogin() {
     if (!this.token) throw new CliError('尚未登录，请先运行 ospa login', 4)
+    return { server: this.server, token: this.token }
   }
 
   async call<R extends Route>(route: R, data: unknown = {}, id?: string): Promise<Result<R>> {

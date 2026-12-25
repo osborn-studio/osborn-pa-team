@@ -62,7 +62,8 @@ async function writeBlock(ctx: Context, body: CreateBlock | UpdateBlock, id?: st
 export function blockRoutes(route: Register) {
   route('GET /api/blocks', async ctx => {
     const { query, tx, user } = ctx
-    const owner = query.user === 'all' ? null : query.user ? await memberId(tx, query.user) : user.id
+    const target = query.user ?? (user.app ? 'all' : user.id)
+    const owner = target === 'all' ? null : query.user ? await memberId(tx, query.user) : user.id
     const pagination = page(query)
     return pagination.result(await blocks(ctx,
       'b.start_at < $2 AND b.end_at > $1 AND ($3::uuid IS NULL OR b.owner_id = $3)',

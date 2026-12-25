@@ -64,7 +64,9 @@ async function filters(ctx: Context, query: GoalQuery | TaskQuery) {
     return '$' + params.push(value)
   }
   async function byPerson(column: string, id: string | undefined) {
-    if (id && id !== 'all') parts.push(`w.${column} = ${bind(await memberId(ctx.tx, id))}`)
+    if (!id || id === 'all') return
+    const userId = column === 'creator_id' ? (await lookup(ctx.tx, 'member', id)).id : await memberId(ctx.tx, id)
+    parts.push(`w.${column} = ${bind(userId)}`)
   }
   async function byRecord(column: string, type: Linked, id: string | undefined) {
     if (id) parts.push(`w.${column} = ${bind((await lookup(ctx.tx, type, id)).id)}`)
@@ -81,7 +83,7 @@ async function filters(ctx: Context, query: GoalQuery | TaskQuery) {
 export async function listGoals(ctx: Context & { query: GoalQuery }) {
   const { query } = ctx
   const { parts, params, bind, byPerson } = await filters(ctx, query)
-  await byPerson('owner_id', query.owner ?? ctx.user.id)
+  await byPerson('owner_id', query.owner ?? (ctx.user.app ? 'all' : ctx.user.id))
   if (query.bucket) parts.push('w.bucket = ' + bind(query.bucket))
   if (query.status !== 'all') parts.push('w.status = ' + bind(query.status ?? 'open'))
   const pagination = page(query)
@@ -91,7 +93,7 @@ export async function listGoals(ctx: Context & { query: GoalQuery }) {
 export async function listTasks(ctx: Context & { query: TaskQuery }) {
   const { query } = ctx
   const { parts, params, bind, byPerson, byRecord } = await filters(ctx, query)
-  await byPerson('assignee_id', query.assignee ?? ctx.user.id)
+  await byPerson('assignee_id', query.assignee ?? (ctx.user.app ? 'all' : ctx.user.id))
   await byPerson('creator_id', query.creator)
   await byRecord('goal_id', 'goal', query.goal)
   await byRecord('parent_id', 'task', query.parent)

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { Id, Instant, Link, PageQuery, Title, Uuid, listOf } from './common.js'
 import { Person } from './members.js'
 
-export const ActivityQuery = PageQuery.extend({ record: Id.optional() })
+export const ActivityQuery = PageQuery.extend({ record: Id.optional(), since: Instant.optional() })
 export const Change = z.strictObject({
   field: z.string().min(1), old: z.json().optional(), new: z.json().optional(),
 }).refine(c => c.field !== 'note' || (c.old === undefined && c.new === undefined))

@@ -6,7 +6,8 @@ export const now = '2026-12-23T09:00:00+08:00'
 export const other: Person = { id: crypto.randomUUID(), name: '周航', avatarUrl: null }
 export const self: Person = { id: crypto.randomUUID(), name: '林晓', avatarUrl: null }
 export const me: Me = {
-  ...self, org: 'test', orgName: '示例公司', role: 'manager', canSeeMe: [self, other],
+  ...self, org: 'test', orgName: '示例公司', role: 'manager', app: null,
+  canSeeMe: [self, other].map(person => ({ ...person, app: false })),
   calendar: { status: 'write', lastSyncAt: now, failing: false },
 }
 export const list = <T,>(...items: T[]) => ({ items, nextCursor: null })
@@ -30,6 +31,7 @@ export function fake(routes: Record<string, Handler>, path = '#today', user = me
   ]
   const handlers: Record<string, Handler> = {
     'GET /api/me': () => user,
+    'GET /api/apps': () => [],
     'GET /api/blocks': () => list(...blocks),
     'GET /api/today': () => ({ date, blocks, focus: null, goals: [], dueTasks: [], reviews: [], freeSlots: [] }),
     'GET /api/members': () => list({ ...self, role: user.role, active: true, lastActiveAt: null },

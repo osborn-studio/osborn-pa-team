@@ -21,7 +21,7 @@ const visible = {
   visibility: 'org', source: 'app', sync: 'none', busyOnly: false, allDay: false, url: null,
 }
 const calendar: CalendarState = { status: 'write', lastSyncAt: start, failing: false }
-const user: Me = { ...owner, org: 'dm', orgName: '公司', calendar, role: 'member', canSeeMe: [owner] }
+const user: Me = { ...owner, org: 'dm', orgName: '公司', calendar, role: 'member', app: null, canSeeMe: [{ ...owner, app: false }] }
 
 it('requires complete, typed list rows and separates detail arrays from task counts', () => {
   expect(GoalList.safeParse({ items: [goal], nextCursor: null }).success).toBe(true)

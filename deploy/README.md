@@ -90,3 +90,9 @@ cd ~/osborn-pa
 ```bash
 docker compose --env-file ./compose.env exec -T db psql -X -U ospa ospa -c "UPDATE blocks SET deleted_at = now(), title = NULL, remote_id = NULL, url = NULL WHERE source = 'feishu' AND deleted_at IS NULL"
 ```
+
+退到 `04408c6` 或更早的版本前，先停用所有对接应用。旧版本不认识这种身份，会把它们当成普通成员，只读的密钥也会变成可以写入：
+
+```bash
+docker compose --env-file ./compose.env exec -T db psql -X -U ospa ospa -c "UPDATE users SET active = false WHERE app_access IS NOT NULL"
+```

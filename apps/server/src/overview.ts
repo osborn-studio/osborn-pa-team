@@ -1,7 +1,7 @@
 import type { Block, FreeSlot, Link } from '@ospa/contract'
 import { addDays, compareGoals, wallParts } from '@ospa/rules'
 import { memberId, readable, tables } from './access.js'
-import type { Register } from './api.js'
+import { ApiFailure, type Register } from './api.js'
 import { blocks } from './blocks.js'
 import { projects } from './projects.js'
 import { page } from './records.js'
@@ -33,6 +33,9 @@ export function overviewRoutes(route: Register) {
   route('GET /api/today', async ctx => {
     const { tx, query, user, now } = ctx
     const date = query.date ?? wallParts(now).date
+    if (user.app && !query.user) {
+      throw new ApiFailure('invalid', '请指定成员。', { fields: { user: '请指定成员。' } })
+    }
     const owner = query.user ? await memberId(tx, query.user) : user.id
     const schedule = await blocks(ctx, `b.owner_id = $1 AND b.status <> 'cancelled'
       AND b.start_at < $3 AND b.end_at > $2`,

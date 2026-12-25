@@ -1,4 +1,4 @@
-import { Uuid, type Block, type Visibility } from '@ospa/contract'
+import { Uuid, type Block, type Link, type Visibility } from '@ospa/contract'
 import { ApiFailure } from './api.js'
 import type { Db } from './db/index.js'
 import type { User } from './session.js'
@@ -62,6 +62,7 @@ interface Rights {
 }
 
 export function canWrite(type: Kind, user: User, row: Rights, restricted = false) {
+  if (user.app === 'read') return false
   if (type === 'member') return user.role === 'manager'
   if (type === 'block') return user.id === row.owner_id
   if (user.role === 'manager' && row.visibility && row.visibility !== 'private') return true
@@ -112,6 +113,24 @@ export async function lookup(tx: Db, type: Kind, id: string, lock: 'update' | 's
 
 export async function memberId(tx: Db, id: string, active = false) {
   const member = await lookup(tx, 'member', id)
+  if (member.app_access) throw new ApiFailure('not_found')
   if (active && !member.active) throw new ApiFailure('invalid', '该成员已停用。')
   return member.id
+}
+
+export const byPrefix: Record<string, Linked> = { O: 'objective', K: 'keyResult', G: 'goal', T: 'task', P: 'project' }
+
+// A retry can follow an app demotion or a change to a linked record's visibility.
+export async function checkAppReplay(tx: Db, body: unknown) {
+  const record = body as { id: string, ref?: string, keyResultId?: string } &
+    Partial<Record<'parent' | 'goal' | 'project' | 'keyResult', Link | null>>
+  const type = record.ref ? byPrefix[record.ref[0]!]! : record.keyResultId ? 'checkin' : 'review'
+  await lookup(tx, type, record.id)
+  for (const field of ['parent', 'goal', 'project', 'keyResult'] as const) {
+    const target = record[field]
+    if (!target) continue
+    const kind = byPrefix[target.ref[0]!]!
+    const visible = await tx.query(`SELECT FROM ${tables[kind]} r WHERE r.id = $1 AND ${readable(kind, 'r')}`, [target.id])
+    if (!visible.rows.length) record[field] = null
+  }
 }

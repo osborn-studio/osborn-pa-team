@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { UserCode, type CliToken, type Member } from '@ospa/contract'
 import { endSession, message, useLoad } from './api'
+import { Apps } from './Apps'
 import { shanghai } from './dates'
 import { Dialog, Empty, Load, managerNames, Segments, useMe, useWrite } from './ui'
 
@@ -82,6 +83,7 @@ function CliSetup() {
     <pre style={{ userSelect: 'all' }}>ospa login</pre>
     <p>安装时，Claude Code、Codex、Kimi Code、ZCode 等 AI 工具也会学会使用 ospa。登录后，你可以直接说「在 Osborn PA 团队版里看看我今天有什么安排」。</p>
     <p>请允许 Codex 在运行 ospa 时联网。</p>
+    <p>如果 AI 工具没有终端，请在电脑的{terminal}里运行 <code>ospa mcp config</code>，把输出粘贴到工具的 MCP 设置里。</p>
     <p className="note">AI 工具读取的内容会发送给该工具的模型提供商。</p>
     <h4>已登录的电脑</h4>
     <Load state={tokens} />
@@ -176,7 +178,10 @@ export function Settings() {
       <div className="stack">
         <CalendarSettings />
         <section className="panel"><VisibilityGuide /></section>
-        {me.role === 'manager' && <Members />}
+        {me.role === 'manager' && <>
+          <Members />
+          <Apps onChange={refreshMe} />
+        </>}
       </div>
       <CliSetup />
     </div>

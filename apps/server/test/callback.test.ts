@@ -30,7 +30,7 @@ it('binds PKCE and org to the attempt, then sets a hashed 30-day session', async
   const person = { id: rows[0]!.user_id, name: '小王', avatarUrl: profile.avatar_url }
   const me = await app.inject({ url: '/api/me', cookies: { [session]: cookie.value } })
   expect(me.json()).toEqual({
-    ...person, org: 'dm', orgName: '町萌', role: 'manager', canSeeMe: [person],
+    ...person, org: 'dm', orgName: '町萌', role: 'manager', app: null, canSeeMe: [{ ...person, app: false }],
     calendar: { status: 'off', lastSyncAt: null, failing: false },
   })
   expect(await counts()).toEqual({ users: 1, sessions: 1, tokens: 0 })

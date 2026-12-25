@@ -180,6 +180,11 @@ button:not(:disabled):hover{filter:brightness(.95)}
 .seg,.actions,.wrap,header .end{flex-wrap:wrap;max-width:100%}
 .actions{display:flex;gap:8px;align-items:center}
 .stack{grid-template-columns:minmax(0,1fr)}
+.integrations>header{align-items:center;justify-content:space-between;margin-bottom:8px}
+.integrations h3{margin:0}
+.integrations .row .grow{flex-basis:16rem}
+.integrations .tag{margin-left:6px}
+.integrations pre{white-space:pre-wrap;user-select:all}
 .panel,.panel>*,.two>*,header>*,.row>*,.actions>*,.kr>*,.col,.goal{min-width:0}
 .btn,select,button,input,textarea{max-width:100%}
 .panel.scroll{padding:4px 8px}

@@ -4,6 +4,7 @@ import type {
   Role, SearchList, Task, TaskList, Team, Today,
 } from '@ospa/contract'
 import type { InstallResult } from './install.js'
+import { formatMcpConfig, type McpConfig } from './mcp-config.js'
 
 const label = {
   inbox: '收件箱', today: '今天', tomorrow: '明天', this_week: '本周', next_week: '下周',
@@ -95,6 +96,7 @@ function counts(c: ImportCounts) {
 
 function render(command: string, data: unknown): string {
   switch (command) {
+    case 'mcp config': return formatMcpConfig(data as McpConfig)
     case 'install': {
       const r = data as InstallResult
       return lines('ospa 已安装到 ' + r.binDir, r.skills.length > 0 && '已安装使用说明  ' + r.skills.join('、'),

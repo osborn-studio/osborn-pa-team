@@ -3,6 +3,7 @@ import { Client, hasLogin, invalid } from './api.js'
 import type { Args } from './args.js'
 import { addDays, CliError, instant, today, usage, week } from './common.js'
 import { install } from './install.js'
+import { mcpConfig } from './mcp-config.js'
 import { importPersonal } from './personal.js'
 
 function match(members: Member[], name: string) {
@@ -150,6 +151,7 @@ async function revise(api: Client, args: Args, data: Record<string, unknown>, lo
 export async function run(args: Args, log: (line: string) => void, protect: (secret: string) => void) {
   const { command, fields, id } = args
   if (command === 'install') return install(hasLogin())
+  if (command === 'mcp config') return mcpConfig()
   const api = new Client(fields.server)
   switch (command) {
     case 'login': return api.login(log)

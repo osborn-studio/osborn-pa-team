@@ -3,7 +3,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { Me, Person, Visibility } from '@ospa/contract'
+import type { Endpoints, Me, Person, Visibility } from '@ospa/contract'
 import { useLoad, message, refresh, request, RequestError, type Write, type WriteOptions } from './api'
 import { Conflict, type Comparison } from './Conflict'
 
@@ -29,7 +29,7 @@ export function Segments<T extends string>({ options, value, onChange }: {
 }
 
 type ModalProps = { title: string, onClose: () => void, children: ReactNode, busy?: boolean }
-export function Dialog({ title, onClose, children, busy }: ModalProps) {
+export function Dialog({ title, onClose, children, busy, closeOnBackdrop }: ModalProps & { closeOnBackdrop?: boolean }) {
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const changed = useRef(false)
@@ -86,6 +86,10 @@ export function Dialog({ title, onClose, children, busy }: ModalProps) {
     onClick={event => {
       if ((event.target as HTMLElement).closest('[data-dirty]')) changed.current = true
       event.stopPropagation()
+      if (closeOnBackdrop && event.target === event.currentTarget) {
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) close()
+      }
     }}>
     <header><h2 id={id}>{title}</h2>
       <button type="button" className="btn text" disabled={busy} onClick={close}>关闭</button>
@@ -94,7 +98,9 @@ export function Dialog({ title, onClose, children, busy }: ModalProps) {
   </dialog>, document.body)
 }
 
-type Save = <R extends Write>(route: R, options: WriteOptions<R>, result: string, after?: () => void) => Promise<void>
+type Save = <R extends Write>(
+  route: R, options: WriteOptions<R>, result: string, after?: (response: Endpoints[R]['response']) => void,
+) => Promise<void>
 
 export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormElement | null>) {
   const notify = useContext(Notify)
@@ -115,7 +121,7 @@ export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormEl
       if (response && 'overlaps' in response && response.overlaps.length) {
         result += '，与另外 ' + response.overlaps.length + ' 段安排重叠'
       }
-      after?.()
+      after?.(response)
       onClose?.()
       notify(result)
       refresh()
@@ -208,7 +214,7 @@ export function PersonPicker({ name, label, value, onChange }: {
 }
 
 export function managerNames(me: Me) {
-  return me.canSeeMe.filter(p => p.id !== me.id).map(p => p.name).join('、')
+  return me.canSeeMe.filter(p => p.id !== me.id).map(p => p.app ? '应用 ' + p.name : p.name).join('、')
 }
 
 export function VisibilityPicker({ value, onChange, project, privateAllowed = true, person }: {

@@ -4,7 +4,7 @@ import {
   type CliLoginInfo, type CliToken,
 } from '@ospa/contract'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { ApiFailure, parse, registerApi, setCompany, type Context, type Register } from './api.js'
+import { ApiFailure, parse, registerApi, setCompany, type ApiDeps, type Context, type Register } from './api.js'
 import type { Deps } from './app.js'
 import { me } from './members.js'
 import { activity, page } from './records.js'
@@ -94,8 +94,8 @@ async function redeem(deps: Deps, deviceCode: string) {
     const org = deps.config.orgs.get(login.org)
     const now = deps.now()
     const { rows: [profile] } = await tx.query<Omit<User, 'org' | 'token_id'>>(`
-      SELECT id, name, avatar_url, open_id, role FROM users
-      WHERE org = $1 AND id = $2 AND active FOR SHARE`, [login.org, login.user_id])
+      SELECT id, name, avatar_url, open_id, role, app_access AS app FROM users
+      WHERE org = $1 AND id = $2 AND active AND app_access IS NULL FOR SHARE`, [login.org, login.user_id])
     if (!org || !profile) throw new ApiFailure('unauthorized')
     const token = 'ospa_' + randomToken()
     const expiresAt = new Date(now.getTime() + 90 * 86_400_000).toISOString()
@@ -123,7 +123,7 @@ async function revoke(ctx: Context, id: string) {
   return undefined
 }
 
-export function cliRoutes(app: FastifyInstance, deps: Deps, route: Register) {
+export function cliRoutes(app: FastifyInstance, deps: ApiDeps, route: Register) {
   app.post('/api/cli/login', async req => {
     const { name } = parse(CliLoginRequest, req.body)
     return start(deps, req.ip, name)
@@ -136,7 +136,7 @@ export function cliRoutes(app: FastifyInstance, deps: Deps, route: Register) {
 
   app.register(async scope => {
     scope.addHook('preHandler', req => limitGuesses(deps, req))
-    const code = registerApi(scope, deps)
+    const { route: code } = registerApi(scope, deps)
     code('GET /api/cli/login/:userCode', async ({ tx, params, user, now }) => {
       await tx.query('SET LOCAL ROLE NONE')
       const { rows: [info] } = await tx.query<CliLoginInfo>(`

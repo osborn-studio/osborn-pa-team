@@ -84,3 +84,8 @@ it('logs SDK transitions and only the error name on failure', () => {
   })
   expect(lines.join('')).not.toContain('private')
 })
+
+it('detects a silent Feishu connection after a 30 second ping timeout', () => {
+  startEvents([{ slug: 'dm', name: '测试', appId: 'app', appSecret: 'secret', tenantKey: 'tenant' }], db, now, log)
+  expect(ws.mock.lastCall?.[0].wsConfig).toEqual({ pingTimeout: 30 })
+})

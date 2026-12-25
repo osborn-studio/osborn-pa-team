@@ -83,7 +83,7 @@ it('limits Feishu pulls to the owner’s company, hides private changes and avoi
       VALUES ('other',$1,$2,$3,$4)`, [outsider, id, times.start, times.end])
     await tx.query("SELECT set_config('app.org', 'dm', true)")
     const user = { id: owner, role: 'member' as const, org: config.orgs.get('dm')!,
-      name: '小张', avatar_url: null, open_id: 'owner', token_id: null }
+      name: '小张', avatar_url: null, open_id: 'owner', token_id: null, app: null }
     await save({ tx, user, now: now() }, 'block', { title: '休假' }, { id, ...fields }, { action: 'feishu_update' })
     await tx.query("SELECT set_config('app.org', 'other', true)")
     expect((await tx.query("SELECT title FROM blocks WHERE org = 'other'")).rows).toEqual([{ title: null }])

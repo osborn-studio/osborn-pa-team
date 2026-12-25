@@ -63,9 +63,9 @@ it('logs a checked-out client error and discards the connection when the session
 })
 
 it('applies pending migrations only once under the lock', async () => {
-  expect(pending).toEqual(['002_core.sql', '003_tasks_recent.sql', '004_calendar_sync.sql'])
+  expect(pending).toEqual(['002_core.sql', '003_tasks_recent.sql', '004_calendar_sync.sql', '005_apps.sql'])
   expect(await migrate(db)).toEqual([])
-  expect((await db.query('SELECT * FROM schema_migrations')).rows).toHaveLength(4)
+  expect((await db.query('SELECT * FROM schema_migrations')).rows).toHaveLength(5)
 })
 
 it('schedules existing grants with their actual scopes and limits app writes to scheduling', async () => {

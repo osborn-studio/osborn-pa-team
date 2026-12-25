@@ -65,8 +65,9 @@ async function writeProject(ctx: Context, body: CreateProject | UpdateProject, i
   }
   if (memberIds?.length) {
     if (memberIds.some(id => !Uuid.safeParse(id).success)) throw new ApiFailure('not_found')
-    const { rows } = await tx.query<{ active: boolean }>(
-      `SELECT active FROM users m WHERE ${readable('member', 'm')} AND m.id = ANY($1::uuid[])`, [memberIds])
+    const { rows } = await tx.query<{ active: boolean }>(`
+      SELECT active FROM users m WHERE ${readable('member', 'm')}
+        AND m.app_access IS NULL AND m.id = ANY($1::uuid[])`, [memberIds])
     if (rows.length !== memberIds.length) throw new ApiFailure('not_found')
     if (rows.some(m => !m.active)) throw new ApiFailure('invalid', '该成员已停用。')
   }

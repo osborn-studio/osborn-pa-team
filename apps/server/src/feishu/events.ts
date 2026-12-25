@@ -53,7 +53,7 @@ export function startEvents(orgs: Iterable<Org>, db: Db, now: () => Date, record
     const onError = (error: unknown) => record('ws.error', { errorName: errorFields(error).errorName })
     const client = new WSClient({
       appId: org.appId, appSecret: org.appSecret, logger: silent, handshakeTimeoutMs: 10_000,
-      onError, onReady: connected, onReconnected: connected,
+      wsConfig: { pingTimeout: 30 }, onError, onReady: connected, onReconnected: connected,
       onReconnecting: () => record('ws.reconnecting', { org: org.slug }),
     })
     clients.push(client)

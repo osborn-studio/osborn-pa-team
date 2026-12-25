@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import type { Role } from '@ospa/contract'
+import type { AppAccess, Role } from '@ospa/contract'
 import type { FastifyRequest } from 'fastify'
 import type { Deps } from './app.js'
 import type { Db } from './db/index.js'
@@ -17,6 +17,7 @@ interface UserRow {
   org: string
   open_id: string
   role: Role
+  app: AppAccess | null
   name: string
   avatar_url: string | null
   token_id: string | null
@@ -31,9 +32,9 @@ export async function currentUser({ db, now, config }: Deps, req: FastifyRequest
   const token = bearer ? /^Bearer +(ospa_\S+)$/i.exec(req.headers.authorization!)?.[1] : req.cookies[sessionCookie]
   if (!token) return
   const { rows: [user] } = await db.query<UserRow>(`
-    SELECT u.id, u.org, u.open_id, u.name, u.avatar_url, u.role, ${bearer ? 's.id' : 'NULL'} AS token_id
+    SELECT u.id, u.org, u.open_id, u.name, u.avatar_url, u.role, u.app_access AS app, ${bearer ? 's.id' : 'NULL'} AS token_id
     FROM ${bearer ? 'cli_tokens' : 'sessions'} s JOIN users u ON u.id = s.user_id AND u.org = s.org
-    WHERE u.active AND s.token_hash = $1 AND s.expires_at > $2 ${bearer ? 'AND s.revoked_at IS NULL' : ''}`,
+    WHERE u.active AND s.token_hash = $1 AND s.expires_at > $2 ${bearer ? 'AND s.revoked_at IS NULL' : 'AND u.app_access IS NULL'}`,
   [hash(token), now()])
   if (!user) return
   const org = config.orgs.get(user.org)
@@ -48,11 +49,11 @@ export function createSession(db: Db, org: string, profile: Profile, now: Date) 
     const { rows: [user] } = await tx.query<{ id: string }>(`
       INSERT INTO users (org, open_id, union_id, name, avatar_url, created_at, last_login_at, last_active_at, role)
       VALUES ($1, $2, $3, $4, $5, $6, $6, $6,
-        CASE WHEN EXISTS (SELECT 1 FROM users WHERE org = $1) THEN 'member' ELSE 'manager' END)
+        CASE WHEN EXISTS (SELECT 1 FROM users WHERE org = $1 AND app_access IS NULL) THEN 'member' ELSE 'manager' END)
       ON CONFLICT (org, open_id) DO UPDATE SET
         union_id = EXCLUDED.union_id, name = EXCLUDED.name, avatar_url = EXCLUDED.avatar_url,
         last_login_at = EXCLUDED.last_login_at, last_active_at = EXCLUDED.last_active_at
-      WHERE users.active
+      WHERE users.active AND users.app_access IS NULL
       RETURNING id`, [org, profile.open_id, profile.union_id ?? null, profile.name, profile.avatar_url ?? null, now])
     if (!user) throw new Error('Login failed')
     const token = randomToken()

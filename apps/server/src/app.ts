@@ -5,7 +5,8 @@ import { gzip } from 'node:zlib'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyRequest } from 'fastify'
-import { ApiFailure, handleError, registerApi, sendError } from './api.js'
+import { ApiFailure, appLimiter, handleError, registerApi, sendError } from './api.js'
+import { appRoutes } from './apps.js'
 import { authPage, authRoutes } from './auth.js'
 import { blockRoutes } from './blocks.js'
 import { cliRoutes } from './cli-login.js'
@@ -14,12 +15,14 @@ import { connectionRoutes } from './connections.js'
 import type { Db } from './db/index.js'
 import { importRoutes } from './import-personal.js'
 import { log, type Logger } from './log.js'
+import { registerMcp } from './mcp.js'
 import { memberRoutes } from './members.js'
 import { okrRoutes } from './okr.js'
+import { registerDocs } from './openapi.js'
 import { overviewRoutes } from './overview.js'
 import { planningRoutes } from './planning.js'
 import { projectRoutes } from './projects.js'
-import { isBearer } from './session.js'
+import { currentUser, isBearer } from './session.js'
 import { registerShift } from './shift.js'
 
 export interface Deps {
@@ -31,7 +34,7 @@ export interface Deps {
 }
 
 const csp = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'self' https://*.feishu.cn"
-const reserved = /^\/(api|auth)(?:[/?]|$)/
+const reserved = /^\/(api|auth|mcp|\.well-known)(?:[/?]|$)/
 const staticOnly = /^\/(assets|cli)(?:[/?]|$)/
 const gzipAsync = promisify(gzip)
 
@@ -55,7 +58,7 @@ function acceptsGzip(header = '') {
 }
 
 export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
-  const deps = { ...input, log: input.log ?? log }
+  const deps = { ...input, limit: appLimiter(), log: input.log ?? log }
   const app = Fastify({ logger: false, exposeHeadRoutes: false })
   app.register(cookie)
   app.addHook('onRequest', async (req, reply) => {
@@ -63,12 +66,22 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
       .header('Referrer-Policy', 'no-referrer')
       .header('X-Content-Type-Options', 'nosniff')
     if (reserved.test(req.url)) reply.header('Cache-Control', 'no-store')
+    if (/^\/(mcp|\.well-known)\//.test(req.url)) return sendError(reply, new ApiFailure('not_found'))
     if (isBearer(req)) {
       req.cookies = {}
-      if (req.routeOptions.url?.startsWith('/auth/')) return sendError(reply, new ApiFailure('unauthorized'))
+      const route = req.routeOptions.url
+      // CLI exchanges and code lookups run before the authenticated API handler.
+      if (cliExchange(route) || route?.startsWith('/api/cli/login/')) {
+        const user = await currentUser(deps, req)
+        if (user?.app) {
+          deps.limit(user, deps.now(), reply)
+          throw new ApiFailure('forbidden')
+        }
+      }
+      if (route?.startsWith('/auth/')) return sendError(reply, new ApiFailure('unauthorized'))
       return
     }
-    if (cliExchange(req.routeOptions.url)) return
+    if (req.routeOptions.url === '/mcp' || cliExchange(req.routeOptions.url)) return
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin !== deps.config.publicOrigin) {
       return sendError(reply, new ApiFailure('forbidden'))
     }
@@ -102,9 +115,12 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
     }
   })
   authRoutes(app, deps)
-  const route = registerApi(app, deps)
+  registerDocs(app, deps.config.publicOrigin)
+  const { route, invoke } = registerApi(app, deps)
+  registerMcp(app, deps, invoke)
   connectionRoutes(route)
   memberRoutes(route)
+  appRoutes(route)
   okrRoutes(route)
   planningRoutes(route)
   blockRoutes(route)

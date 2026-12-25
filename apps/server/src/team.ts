@@ -17,7 +17,7 @@ export async function team({ tx, now, query }: Context & { query: TeamQuery }) {
   const period = query.period ?? date.slice(0, 4) + 'Q' + Math.ceil(Number(date.slice(5, 7)) / 3)
   const { rows } = await tx.query<TeamRow>(`
     WITH ${resultCounts}, members AS (
-      SELECT ${memberFields} FROM users m WHERE m.active AND ${readable('member', 'm')}
+      SELECT ${memberFields} FROM users m WHERE m.active AND m.app_access IS NULL AND ${readable('member', 'm')}
     ), targets AS (
       SELECT k.owner_id, count(*) AS total, avg(${progress}) AS progress,
         count(*) FILTER (WHERE coalesce(k.last_checkin_at, k.created_at) <= $4) AS stale,
