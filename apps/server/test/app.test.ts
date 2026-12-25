@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { database } from './database.js'
-import { api, app, config, now, advance, origin, session, signIn } from './harness.js'
+import { api, app, config, db, now, advance, origin, session, signIn } from './harness.js'
 
 it('serves health and the SPA with security headers, excluding API and auth paths', async () => {
   const response = await app.inject('/healthz')
@@ -13,14 +13,59 @@ it('serves health and the SPA with security headers, excluding API and auth path
   })
   for (const path of ['/', '/deep/link?org=dm']) expect((await app.inject(path)).body).toContain('test site')
   expect((await app.inject('/asset.txt')).body.trim()).toBe('asset')
-  for (const path of ['/auth', '/api', '/api/no', '/auth/no']) {
+  for (const path of ['/auth', '/api']) {
     expect((await app.inject(path)).statusCode).toBe(404)
   }
 })
 
-it('rejects unknown orgs and unauthenticated calendar and probe requests', async () => {
-  expect((await app.inject('/auth/feishu/start?org=unknown')).statusCode).toBe(404)
-  for (const path of ['/auth/feishu/calendar', '/api/me', '/api/probe']) {
+const disabled = '这家公司还没有开通 Osborn PA 团队版，请联系管理员开通。'
+it.each([
+  ['/auth/feishu/start?org=banyuan', 404, disabled, null],
+  ['/auth/feishu/start?org=%3Cscript%3E', 404, disabled, null],
+  ['/auth/feishu/start?org=dm&org=dm', 404, disabled, null],
+  ['/auth/feishu/start', 404, '请从飞书工作台打开 Osborn PA 团队版。', null],
+  ['/auth/feishu/calendar', 401, '登录已过期，请重新登录。', '重新登录'],
+  ['/auth/feishu/start?org=dm', 500, '暂时无法登录，请稍后重试。', '重试'],
+  ['/auth/no', 404, '页面不存在。', null],
+] as const)('returns a non-empty HTML error for GET %s', async (url, status, message, link) => {
+  if (url === '/auth/feishu/start') config.orgs.set('other', { ...config.orgs.get('dm')!, slug: 'other' })
+  const query = status === 500 ? vi.spyOn(db, 'query').mockRejectedValueOnce(new Error('private')) : undefined
+  try {
+    const response = await app.inject(url)
+    expect(response.statusCode).toBe(status)
+    expect(response.body.trim()).not.toBe('')
+    expect(response.headers).toMatchObject({
+      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+    })
+    expect(response.body).toContain('<html lang="zh-CN">')
+    expect(response.body).toContain('<meta charset="utf-8">')
+    expect(response.body).toContain('<meta name="viewport"')
+    expect(response.body).toContain('<meta name="color-scheme" content="light dark">')
+    expect(response.body).toMatch(/<title>[^<]+<\/title>/)
+    expect(response.body).toContain(message)
+    expect(response.body).not.toMatch(/banyuan|script|private|<style|style=/i)
+    if (link) expect(response.body).toContain(`<a href="/">${link}</a>`)
+    else expect(response.body).not.toMatch(/<a\b/i)
+  } finally {
+    query?.mockRestore()
+    config.orgs.delete('other')
+  }
+})
+
+it.each([
+  ['GET', '/auth/feishu/start', { authorization: 'Bearer ospa_test' }, 401, 'unauthorized'],
+  ['GET', '/auth/no', { authorization: 'Bearer ospa_test' }, 404, 'not_found'],
+  ['GET', '/api/no', {}, 404, 'not_found'],
+  ['POST', '/auth/no', { origin }, 404, 'not_found'],
+] as const)('keeps %s %s errors in JSON', async (method, url, headers, status, code) => {
+  const response = await app.inject({ method, url, headers })
+  expect(response.statusCode).toBe(status)
+  expect(response.headers['content-type']).toContain('application/json')
+  expect(response.json().error.code).toBe(code)
+})
+
+it('rejects unauthenticated API requests', async () => {
+  for (const path of ['/api/me', '/api/probe']) {
     expect((await app.inject(path)).statusCode).toBe(401)
   }
   expect((await app.inject({ method: 'POST', url: '/api/probe/subscribe', headers: { origin } })).statusCode).toBe(401)

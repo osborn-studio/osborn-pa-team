@@ -10,10 +10,12 @@ it('rejects calendar consent from another person or without a live session', asy
   approve({ ...profile, open_id: 'ou2' })
   const response = await callback(flow)
   expect(response.statusCode).toBe(403)
-  expect(response.body).toMatch(/账号|用户/)
+  expect(response.body).toContain('请使用当前登录的飞书账号授权日历。')
   const second = await start(cookies)
   const before = api.requests.length
-  expect((await callback({ ...second, cookies: { [login]: second.state } })).statusCode).toBe(403)
+  const missing = await callback({ ...second, cookies: { [login]: second.state } })
+  expect(missing.statusCode).toBe(403)
+  expect(missing.body).toContain('请重新登录后再授权日历。')
   expect(lines.slice(-2).map(line => JSON.parse(line))).toMatchObject([
     { event: 'calendar.failed', stage: 'person' }, { event: 'calendar.failed', stage: 'person' },
   ])

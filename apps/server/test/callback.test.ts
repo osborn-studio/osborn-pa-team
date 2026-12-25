@@ -76,8 +76,11 @@ it('writes nothing for a foreign tenant', async () => {
   approve({ ...profile, tenant_key: 'wrong' })
   const response = await callback(await start())
   expect(response.statusCode).toBe(403)
-  expect(response.headers['content-type']).toContain('text/html')
-  expect(response.body).toMatch(/企业|组织/)
+  expect(response.headers['content-type']).toBe('text/html; charset=utf-8')
+  expect(response.body).toContain('<html lang="zh-CN">')
+  expect(response.body).toContain('<meta name="color-scheme" content="light dark">')
+  expect(response.body).toContain('该飞书账号不属于此企业。')
+  expect(response.body).not.toMatch(/<a\b/i)
   expect(await counts()).toEqual({ users: 0, sessions: 0, tokens: 0 })
 })
 
@@ -130,7 +133,10 @@ it('logs exchange, tenant and storage failures without disclosing callback secre
 it('reports only safe error metadata on unhandled route failures', async () => {
   const query = vi.spyOn(db, 'query').mockRejectedValueOnce(Object.assign(new Error('private'), { code: '23505' }))
   try {
-    expect((await app.inject('/auth/feishu/start')).statusCode).toBe(500)
+    const response = await app.inject('/auth/feishu/start')
+    expect(response.statusCode).toBe(500)
+    expect(response.body).not.toMatch(/private|23505|Error/)
+    expect(lines).toHaveLength(1)
     expect(JSON.parse(lines[0]!)).toEqual({ time: expect.any(String), level: 'error',
       event: 'request.failed', errorName: 'Error', errorCode: '23505' })
   } finally {

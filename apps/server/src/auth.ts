@@ -22,9 +22,16 @@ interface Attempt {
   user_id: string | null
 }
 
+export function authPage(reply: FastifyReply, title: string, message: string, link?: string) {
+  reply.type('text/html; charset=utf-8')
+  return `<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>${title}</title>
+</head><body><p>${message}</p>${link ? `<a href="/">${link}</a>` : ''}</body></html>`
+}
+
 function forbidden(reply: FastifyReply, message: string) {
-  return reply.code(403).type('text/html; charset=utf-8')
-    .send(`<!doctype html><html lang="zh"><meta charset="utf-8"><title>授权失败</title><p>${message}</p></html>`)
+  return authPage(reply.code(403), '授权失败', message)
 }
 
 export function authRoutes(app: FastifyInstance, deps: Deps) {
@@ -46,16 +53,22 @@ export function authRoutes(app: FastifyInstance, deps: Deps) {
     }))
   }
 
-  app.get<{ Querystring: { org?: string } }>('/auth/feishu/start', async (req, reply) => {
-    const org = req.query.org === undefined && config.orgs.size === 1
-      ? config.orgs.values().next().value : config.orgs.get(req.query.org ?? '')
-    if (!org) return reply.code(404).send()
+  app.get<{ Querystring: { org?: string | string[] } }>('/auth/feishu/start', async (req, reply) => {
+    const { org: slug } = req.query
+    let org: Org | undefined
+    if (typeof slug === 'string') org = config.orgs.get(slug)
+    else if (slug === undefined && config.orgs.size === 1) org = config.orgs.values().next().value
+    if (!org) {
+      const message = slug === undefined ? '请从飞书工作台打开 Osborn PA 团队版。'
+        : '这家公司还没有开通 Osborn PA 团队版，请联系管理员开通。'
+      return authPage(reply.code(404), '无法登录', message)
+    }
     return start(reply, org)
   })
 
   app.get('/auth/feishu/calendar', async (req, reply) => {
     const user = await currentUser(deps, req)
-    if (!user) return reply.code(401).send()
+    if (!user) return authPage(reply.code(401), '登录已过期', '登录已过期，请重新登录。', '重新登录')
     return start(reply, user.org, user.id)
   })
 

@@ -4,9 +4,9 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
-import Fastify from 'fastify'
+import Fastify, { type FastifyRequest } from 'fastify'
 import { ApiFailure, handleError, registerApi, sendError } from './api.js'
-import { authRoutes } from './auth.js'
+import { authPage, authRoutes } from './auth.js'
 import { blockRoutes } from './blocks.js'
 import { cliRoutes } from './cli-login.js'
 import type { Config } from './config.js'
@@ -36,6 +36,10 @@ const csp = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 's
 const reserved = /^\/(api|auth)(?:[/?]|$)/
 const staticOnly = /^\/(assets|cli)(?:[/?]|$)/
 const gzipAsync = promisify(gzip)
+
+function authNavigation(req: FastifyRequest) {
+  return req.method === 'GET' && req.url.startsWith('/auth/') && !isBearer(req)
+}
 
 function cliExchange(url?: string) {
   return url === '/api/cli/token' || url === '/api/cli/login'
@@ -72,6 +76,9 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
     }
   })
   app.addHook('onSend', async (req, reply, payload) => {
+    if (reply.statusCode === 500 && authNavigation(req)) {
+      return authPage(reply, '无法登录', '暂时无法登录，请稍后重试。', '重试')
+    }
     const route = req.routeOptions.url
     if (!route?.startsWith('/api/') || cliExchange(route) || reply.statusCode === 204) return payload
     if (reply.hasHeader('Content-Encoding')) return payload
@@ -122,7 +129,8 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
         ? 'public, max-age=31536000, immutable' : 'no-cache')
     },
   })
-  app.setNotFoundHandler((req, reply) => {
+  app.setNotFoundHandler(async (req, reply) => {
+    if (authNavigation(req)) return authPage(reply.code(404), '页面不存在', '页面不存在。')
     if (hasWeb && req.method === 'GET' && !reserved.test(req.url) && !staticOnly.test(req.url)) {
       return reply.sendFile('index.html')
     }
