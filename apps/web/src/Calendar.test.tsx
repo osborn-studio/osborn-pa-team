@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { IdempotencyKey, UpdateBlock, type Block } from '@ospa/contract'
+import { CreateBlock, IdempotencyKey, UpdateBlock, type Block } from '@ospa/contract'
 import { App } from './App'
 import { Calendar } from './Calendar'
 import { addDays, monday, today } from './dates'
@@ -28,6 +28,161 @@ const imported = {
 const busy = {
   id: crypto.randomUUID(), owner: other, busyOnly: true, allDay: true, start: imported.start, end: imported.end,
 } as const satisfies Block
+
+function expectDraft(start: string, end: string) {
+  const dialog = within(screen.getByRole('dialog', { name: '新建安排' }))
+  expect(dialog.getByLabelText<HTMLInputElement>('开始时间').value).toBe(start)
+  expect(dialog.getByLabelText<HTMLInputElement>('结束时间').value).toBe(end)
+  return dialog
+}
+
+const mouse = { pointerType: 'mouse' }
+
+it('点击周视图空白处，按该列的上海日期和半小时起点保存一小时安排', async () => {
+  let saved: CreateBlock | undefined
+  fake({
+    'GET /api/blocks': () => list(),
+    'POST /api/blocks': body => {
+      saved = CreateBlock.parse(body)
+      return { ...own, ...saved, overlaps: [] }
+    },
+  }, '#cal')
+  render(<App />)
+  await screen.findByText('我排的时间')
+  const tuesday = addDays(monday(date), 1)
+  const column = document.querySelectorAll('.day')[1]!
+  fireEvent.click(column, { clientY: 6.75 * 54 })
+  const dialog = expectDraft(tuesday + 'T14:30', tuesday + 'T15:30')
+  fireEvent.change(dialog.getByLabelText('标题'), { target: { value: '对账' } })
+  fireEvent.click(dialog.getByRole('button', { name: '保存' }))
+  await screen.findByText('已排期')
+  expect(saved).toMatchObject({ title: '对账', start: tuesday + 'T14:30:00+08:00', end: tuesday + 'T15:30:00+08:00' })
+  expect(screen.getByText('这段时间还没有安排。点日历的空白处就能新建。')).toBeTruthy()
+})
+
+it.each([[1, 2.5], [2.5, 1]])('鼠标从第 %s 小时拖到第 %s 小时，预览和新建都包含首尾两格', async (from, to) => {
+  fake({ 'GET /api/blocks': () => list() }, '#cal')
+  render(<App />)
+  await screen.findByText('我排的时间')
+  const column = document.querySelector('.day')!
+  const day = monday(date)
+  fireEvent.pointerDown(column, { ...mouse, clientY: from * 54, buttons: 1 })
+  fireEvent.pointerMove(column, { ...mouse, clientY: to * 54, buttons: 1 })
+  expect(screen.getByText('09:00–11:00')).toBeTruthy()
+  fireEvent.pointerUp(column, { ...mouse, clientY: to * 54 })
+  expectDraft(day + 'T09:00', day + 'T11:00')
+  expect(screen.queryByText('09:00–11:00')).toBeNull()
+  fireEvent.click(column, { clientY: to * 54 })
+  expectDraft(day + 'T09:00', day + 'T11:00')
+})
+
+it('有清晨安排时按实际起点预览，离开列时隐藏，同一格内松开仍建一小时', async () => {
+  fake({ 'GET /api/blocks': () => list({ ...own, start: date + 'T06:30:00+08:00', end: date + 'T07:00:00+08:00' }) }, '#cal')
+  render(<App />)
+  const column = (await screen.findByRole('button', { name: /^整理材料/ })).parentElement!
+  fireEvent.pointerMove(column, { ...mouse, clientY: 3 * 54 })
+  expect(screen.getByText('09:00–10:00')).toBeTruthy()
+  fireEvent.pointerLeave(column)
+  expect(screen.queryByText('09:00–10:00')).toBeNull()
+  fireEvent.pointerDown(column, { ...mouse, clientY: 3 * 54, buttons: 1 })
+  fireEvent.pointerUp(column, { ...mouse, clientY: 3 * 54 + 20 })
+  fireEvent.click(column, { clientY: 3 * 54 + 20 })
+  expectDraft(date + 'T09:00', date + 'T10:00')
+})
+
+it('拖出原列取消选取，在另一列松开不预览也不新建', async () => {
+  fake({ 'GET /api/blocks': () => list() }, '#cal')
+  render(<App />)
+  await screen.findByText('我排的时间')
+  const columns = document.querySelectorAll('.day')
+  fireEvent.pointerDown(columns[0]!, { ...mouse, clientY: 54, buttons: 1 })
+  fireEvent.pointerLeave(columns[0]!, { ...mouse, buttons: 1 })
+  fireEvent.pointerMove(columns[1]!, { ...mouse, clientY: 3 * 54, buttons: 1 })
+  expect(columns[0]!.textContent).toBe('')
+  expect(columns[1]!.textContent).toBe('')
+  fireEvent.pointerUp(columns[1]!, { ...mouse, clientY: 3 * 54 })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('右键和中键不新建，移到已有安排时隐藏预览，点击只打开编辑', async () => {
+  fake({ 'GET /api/blocks': () => list(own) }, '#cal')
+  render(<App />)
+  const block = await screen.findByRole('button', { name: /^整理材料/ })
+  const column = block.parentElement!
+  for (const button of [1, 2]) {
+    fireEvent.pointerDown(column, { ...mouse, button, clientY: 54 })
+    fireEvent.pointerUp(column, { ...mouse, button, clientY: 4 * 54 })
+    fireEvent.click(column, { button, clientY: 4 * 54 })
+  }
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.pointerMove(column, { ...mouse, clientY: 54 })
+  expect(screen.getByText('09:00–10:00')).toBeTruthy()
+  fireEvent.pointerOver(block, { ...mouse, clientY: 2 * 54 })
+  expect(screen.queryByText('09:00–10:00')).toBeNull()
+  fireEvent.click(within(block).getByText('10:00–11:00'))
+  expect(screen.getByRole('dialog', { name: '编辑安排' })).toBeTruthy()
+  expect(screen.getAllByRole('dialog')).toHaveLength(1)
+})
+
+it.each(['touch', 'pen'])('日视图用 %s 滚动时不预览或选时段，轻点才新建', async pointerType => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  fake({ 'GET /api/blocks': () => list() }, '#cal')
+  render(<App />)
+  await screen.findByText('我排的时间')
+  const column = document.querySelector('.day')!
+  expect(fireEvent.pointerDown(column, { pointerType, clientY: 54, buttons: 1 })).toBe(true)
+  expect(fireEvent.pointerMove(column, { pointerType, clientY: 3 * 54, buttons: 1 })).toBe(true)
+  expect(column.textContent).toBe('')
+  fireEvent.pointerUp(column, { pointerType, clientY: 3 * 54 })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(column, { clientY: 3 * 54 })
+  expectDraft(date + 'T11:00', date + 'T12:00')
+})
+
+it('展开全天后能选晚间和跨夜时段，换周和切到日视图仍显示全天', async () => {
+  fake({ 'GET /api/blocks': () => list() }, '#cal')
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '显示 24 小时' }))
+  expect(screen.getByText('01:00')).toBeTruthy()
+  expect(screen.getByText('23:00')).toBeTruthy()
+  expect(document.querySelector<HTMLElement>('.hours')!.style.height).toBe(24 * 54 + 'px')
+  const first = document.querySelector('.day')!
+  fireEvent.pointerOver(first, { ...mouse, clientY: 0 })
+  expect(screen.getByText('00:00–01:00')).toBeTruthy()
+  fireEvent.click(first, { clientY: 20.5 * 54 })
+  const dialog = expectDraft(monday(date) + 'T20:30', monday(date) + 'T21:30')
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }))
+  fireEvent.click(screen.getByRole('button', { name: '下一周' }))
+  await screen.findByText('23:00')
+  fireEvent.click(screen.getByRole('button', { name: '日' }))
+  await screen.findByText('23:00')
+  const column = document.querySelector('.day')!
+  fireEvent.pointerMove(column, { ...mouse, clientY: 23.75 * 54 })
+  expect(screen.getByText('23:30–00:30')).toBeTruthy()
+  expect(column.querySelector<HTMLElement>('.ghost')!.style.height).toBe('27px')
+  fireEvent.click(column, { clientY: 23.75 * 54 })
+  expectDraft(addDays(date, 7) + 'T23:30', addDays(date, 8) + 'T00:30')
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+  fireEvent.click(screen.getByRole('button', { name: '收起早晚时段' }))
+  expect(screen.queryByText('23:00')).toBeNull()
+})
+
+it('月视图点空白在当天新建，点日期和计数切到日视图', async () => {
+  fake({ 'GET /api/blocks': () => list<Block>(own, imported, busy) }, '#cal')
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: '月' }))
+  const day = addDays(date, date.endsWith('01') ? 1 : -1)
+  const number = await screen.findByRole('button', { name: String(Number(day.slice(8))) })
+  fireEvent.click(number.parentElement!)
+  const dialog = expectDraft(day + 'T09:00', day + 'T10:00')
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }))
+  const current = screen.getByRole('button', { name: Number(date.slice(8)) + ' 3 项' })
+  expect(current.parentElement!.getAttribute('aria-current')).toBe('date')
+  fireEvent.click(within(current).getByText('3 项'))
+  await screen.findByText('我排的时间')
+  expect(document.querySelectorAll('.day')).toHaveLength(1)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
 
 it('从飞书的时间块链接打开日历', async () => {
   fake({}, '?block=' + own.id + '#cal')
@@ -63,6 +218,18 @@ it('同事的三天视图只显示范围内的全天日程', async () => {
   expect(await screen.findAllByRole('button', { name: /出差.*全天/ })).toHaveLength(2)
   expect(screen.queryByText(/没有可见安排/)).toBeNull()
   expect(screen.getByText('已安排的时间')).toBeTruthy()
+  const column = document.querySelector('.day')!
+  fireEvent.pointerMove(column, { ...mouse, clientY: 54 })
+  expect(column.textContent).toBe('')
+  fireEvent.click(column, { clientY: 54 })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByText('显示 24 小时')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '月' }))
+  const cell = await screen.findByRole('button', { name: Number(date.slice(8)) + ' 1 项' })
+  expect(cell.parentElement!.matches('.month')).toBe(true)
+  fireEvent.click(cell)
+  await screen.findByText('已安排的时间')
+  expect(document.querySelectorAll('.day')).toHaveLength(1)
 })
 
 it('手机日视图显示全天飞书日程，月视图计数，点日程可在新标签页修改', async () => {
@@ -81,7 +248,12 @@ it('手机日视图显示全天飞书日程，月视图计数，点日程可在�
   expect(link.getAttribute('rel')?.split(' ')).toContain('noopener')
   fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
   fireEvent.click(screen.getByRole('button', { name: '月' }))
-  expect(await screen.findByRole('button', { name: Number(date.slice(8)) + ' 3 项' })).toBeTruthy()
+  const cell = await screen.findByRole('button', { name: Number(date.slice(8)) + ' 3 项' })
+  expect(cell.parentElement!.matches('.month')).toBe(true)
+  fireEvent.click(cell)
+  await screen.findByText('我排的时间')
+  expect(document.querySelectorAll('.day')).toHaveLength(1)
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it.each(['feishu', 'google'] as const)('无标题的 %s 日程只读，显示上海时间和来源', async source => {
@@ -225,12 +397,21 @@ it('日历拖动和写入期间暂停自动刷新，写入结束后恢复', asyn
   fake({ 'GET /api/blocks': load, ['PATCH /api/blocks/' + own.id]: move }, '#cal')
   await act(async () => { render(<App />) })
   const block = screen.getByRole('button', { name: /^整理材料/ })
+  const column = block.parentElement!
+  fireEvent.pointerMove(column, { ...mouse, clientY: 54 })
+  expect(screen.getByText('09:00–10:00')).toBeTruthy()
   fireEvent.dragStart(block)
-  fireEvent.dragOver(block.parentElement!)
+  fireEvent.dragOver(column)
+  expect(screen.queryByText('09:00–10:00')).toBeNull()
+  expect(column.querySelector('.drop-at')).toBeTruthy()
   await advance()
   expect(load).toHaveBeenCalledOnce()
-  fireEvent.drop(block.parentElement!)
+  fireEvent.drop(column)
   expect(move).toHaveBeenCalledOnce()
+  fireEvent.pointerMove(column, { ...mouse, clientY: 54 })
+  fireEvent.click(column, { clientY: 54 })
+  expect(screen.queryByText('09:00–10:00')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   await advance()
   expect(load).toHaveBeenCalledOnce()
   await act(async () => { finish() })

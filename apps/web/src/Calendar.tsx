@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react'
 import { BlockStatus, type Block, type FreeSlot, type Goal, type Task, type Visibility } from '@ospa/contract'
 import { useLoad } from './api'
 import { addDays, buckets, dateLabel, monday, monthDay, shanghai, time, today, weekday } from './dates'
@@ -183,15 +183,24 @@ function dayLayout(date: string, blocks: Block[]) {
   return { date, midnight, events, allDay: active.filter(b => b.allDay), active }
 }
 
-function Month({ days, select }: { days: ReturnType<typeof dayLayout>[], select: (date: string) => void }) {
+function Month({ days, select, create }: {
+  days: ReturnType<typeof dayLayout>[], select: (date: string) => void, create?: (date: string) => void,
+}) {
+  const Cell = create ? 'div' : 'button'
   return <div className="panel month">
     {weekdays.map(day => <div className="meta" key={day}>{day}</div>)}
-    {days.map(({ date, active }, i) => <button key={date} aria-current={date === today() ? 'date' : undefined}
-      style={i === 0 ? { gridColumnStart: (new Date(date).getUTCDay() + 6) % 7 + 1 } : undefined}
-      onClick={() => select(date)}>
-      {Number(date.slice(8))}{' '}
-      {!!active.length && <span className="meta">{active.length} 项</span>}
-    </button>)}
+    {days.map(({ date, active }, i) => {
+      const label = <>{Number(date.slice(8))}{' '}{!!active.length && <span className="meta">{active.length} 项</span>}</>
+      return <Cell key={date} className="month-day" aria-current={date === today() ? 'date' : undefined}
+        style={i === 0 ? { gridColumnStart: (new Date(date).getUTCDay() + 6) % 7 + 1 } : undefined}
+        onClick={(e: MouseEvent) => {
+          if (e.button !== 0) return
+          if (create && e.target === e.currentTarget) create(date)
+          else select(date)
+        }}>
+        {create ? <button>{label}</button> : label}
+      </Cell>
+    })}
   </div>
 }
 
@@ -212,20 +221,29 @@ function eventTime(block: Block) {
   return range
 }
 
-function Timeline({ date, view, days, select, compact, mobile }: {
-  date: string, view: string,
+function selection(midnight: number, at: number, anchor = at) {
+  const start = Math.min(anchor, at)
+  const length = anchor === at ? 1 : Math.abs(anchor - at) + 0.5
+  return { midnight, start, length, slot: span(midnight + start * hour, length * hour) }
+}
+
+function Timeline({ date, view, days, select, compact, mobile, fullDay, toggleHours, editing }: {
+  date: string, view: string, fullDay: boolean, toggleHours: () => void, editing: boolean,
   days: ReturnType<typeof dayLayout>[], select: (draft: Appointment) => void, compact: boolean, mobile: boolean,
 }) {
   const { save, busy, feedback } = useWrite()
   const drag = useRef<Work | VisibleBlock | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<number>()
+  const [hover, setHover] = useState<{ midnight: number, at: number, anchor?: number }>()
   const [showItems, setShowItems] = useState(false)
+  const canCreate = !compact && !busy && !editing
+  const ghost = canCreate && hover ? selection(hover.midnight, hover.at, hover.anchor) : undefined
   const events = days.flatMap(day => day.events)
   const hasAllDay = days.some(day => day.allDay.length)
   const hasGoogle = days.some(day => day.active.some(b => b.source === 'google'))
-  const first = Math.floor(Math.min(8, ...events.map(event => event.top / pixels)))
-  const last = Math.ceil(Math.max(18, ...events.map(event => (event.top + event.height) / pixels)))
+  const first = fullDay ? 0 : Math.floor(Math.min(8, ...events.map(event => event.top / pixels)))
+  const last = fullDay ? 24 : Math.ceil(Math.max(18, ...events.map(event => (event.top + event.height) / pixels)))
   const columns = days.map(day => 'minmax(' + Math.max(104, ...day.events.map(e => 52 * e.width)) + 'px, 1fr)')
 
   useLayoutEffect(() => {
@@ -240,7 +258,31 @@ function Timeline({ date, view, days, select, compact, mobile }: {
     else if (column.right > right) panel.scrollLeft += column.right - right
   }, [date, view])
 
+  function cell(e: MouseEvent) {
+    const y = e.clientY - e.currentTarget.getBoundingClientRect().top
+    return Math.max(first, Math.min(23.5, last - 0.5, first + Math.floor(y / pixels * 2) / 2))
+  }
+
+  function point(e: PointerEvent, midnight: number) {
+    if (!canCreate || drag.current) return
+    const down = e.type === 'pointerdown'
+    const anchor = !down && hover?.midnight === midnight ? hover.anchor : undefined
+    const empty = e.target === e.currentTarget && (down ? e.button === 0 : !e.buttons)
+    if (e.pointerType !== 'mouse' || (anchor === undefined && !empty)) {
+      setHover(undefined)
+      return
+    }
+    const at = cell(e)
+    if (down || hover?.midnight !== midnight || hover.at !== at) setHover({ midnight, at, anchor: down ? at : anchor })
+  }
+
+  function create(midnight: number, at: number, anchor?: number) {
+    setHover(undefined)
+    select({ slot: selection(midnight, at, anchor).slot })
+  }
+
   function startDrag(e: DragEvent, item: Work | VisibleBlock) {
+    setHover(undefined)
     drag.current = item
     if (e.dataTransfer) {
       e.dataTransfer.effectAllowed = 'move'
@@ -273,7 +315,7 @@ function Timeline({ date, view, days, select, compact, mobile }: {
     <div>
       {feedback}
       {busy && <p role="status">正在保存安排…</p>}
-      {!events.length && !hasAllDay && <Empty>{compact ? '这段时间没有可见安排，可以切换日期查看。' : '这段时间还没有安排。点「新建安排」排一段时间。'}</Empty>}
+      {!events.length && !hasAllDay && <Empty>{compact ? '这段时间没有可见安排，可以切换日期查看。' : '这段时间还没有安排。点日历的空白处就能新建。'}</Empty>}
       <div className="panel cal" ref={scroller}><div className={view === '周' ? 'calgrid week' : 'calgrid'} style={{ gridTemplateColumns: '48px ' + columns.join(' ') }}>
         <div className="dh axis" />
         {days.map(({ date }) => <div key={date} className={date === today() ? 'dh now' : 'dh'}>
@@ -292,7 +334,21 @@ function Timeline({ date, view, days, select, compact, mobile }: {
           {Array.from({ length: last - first - 1 }, (_, i) =>
             <span key={i} style={{ top: (i + 1) * pixels }}>{String(first + i + 1).padStart(2, '0')}:00</span>)}
         </div>
-        {days.map(({ date, midnight, events }) => <div key={date} className="day"
+        {days.map(({ date, midnight, events }) => <div key={date} className={canCreate ? 'day selectable' : 'day'}
+          onPointerOver={e => point(e, midnight)}
+          onPointerDown={e => point(e, midnight)}
+          onPointerMove={e => point(e, midnight)}
+          onPointerLeave={() => setHover(undefined)}
+          onPointerCancel={() => setHover(undefined)}
+          onPointerUp={e => {
+            if (!canCreate || drag.current || e.pointerType !== 'mouse' || e.button !== 0 ||
+              hover?.midnight !== midnight || hover.anchor === undefined) return
+            create(midnight, cell(e), hover.anchor)
+          }}
+          onClick={e => {
+            if (!canCreate || drag.current || e.button !== 0 || e.target !== e.currentTarget) return
+            create(midnight, cell(e))
+          }}
           onDragOver={e => {
             if (!drag.current || busy) return
             e.preventDefault()
@@ -306,6 +362,9 @@ function Timeline({ date, view, days, select, compact, mobile }: {
               style={{ top: top - first * pixels, height, left: 'calc(' + lane / width * 100 + '% + 4px)', width: 'calc(' + 100 / width + '% - 8px)' }}
               onClick={() => select({ block })}>{titleOf(block)}<i>{eventTime(block)}</i>
             </button>)}
+          {ghost?.midnight === midnight && <div className="ghost" aria-hidden="true" style={{
+            top: (ghost.start - first) * pixels, height: Math.min(ghost.length, last - ghost.start) * pixels,
+          }}><span>{time(ghost.slot.start)}–{time(ghost.slot.end)}</span></div>}
           {preview !== undefined && preview >= midnight && preview < midnight + 24 * hour &&
           <div className="drop-at" style={{ top: ((preview - midnight) / hour - first) * pixels }}>
             {shanghai(preview).slice(11)}
@@ -318,6 +377,9 @@ function Timeline({ date, view, days, select, compact, mobile }: {
         {hasGoogle && <span className="meet-key">谷歌日历，只读</span>}
         <span className="pending-key">还没同步到飞书</span>
         <span className="busy-key">忙碌，内容不可见</span>
+        {!compact && <button className="btn text" disabled={busy} onClick={() => { setHover(undefined); toggleHours() }}>
+          {fullDay ? '收起早晚时段' : '显示 24 小时'}
+        </button>}
       </div>
     </div>
     {!compact && (mobile && !showItems
@@ -334,6 +396,7 @@ export function Calendar({ user }: { user?: string }) {
   const [mobile, setMobile] = useState(screen?.matches ?? false)
   const [view, setView] = useState(mobile ? '日' : user ? '3 天' : '周')
   const [draft, setDraft] = useState<Appointment>()
+  const [fullDay, setFullDay] = useState(false)
   useEffect(() => {
     function resize(event: MediaQueryListEvent) {
       setMobile(event.matches)
@@ -356,6 +419,9 @@ export function Calendar({ user }: { user?: string }) {
   function move(direction: number) {
     setDate(view === '月' ? monthStart(date, direction) : addDays(date, step * direction))
   }
+  function create(day: string) {
+    setDraft({ slot: defaultSlot(day) })
+  }
   return <section className="calendar" aria-label="日历">
     <header>
       <h2>{heading}</h2>
@@ -366,13 +432,14 @@ export function Calendar({ user }: { user?: string }) {
           <button onClick={() => setDate(today())}>今天</button>
           <button aria-label={view === '3 天' ? '后 3 天' : '下一' + view} onClick={() => move(1)}>›</button>
         </div>
-        {!user && <ScheduleButton label="新建安排" className="btn primary" slot={defaultSlot(date)} />}
+        {!user && <button type="button" className="btn primary" onClick={() => create(date)}>新建安排</button>}
       </div>
     </header>
     <Load state={blocks} />
     {blocks.data && (view === '月'
-      ? <Month days={days} select={day => { setDate(day); setView('日') }} />
-      : <Timeline date={date} view={view} days={days} compact={!!user} mobile={mobile} select={setDraft} />)}
+      ? <Month days={days} select={day => { setDate(day); setView('日') }} create={user || mobile ? undefined : create} />
+      : <Timeline date={date} view={view} days={days} compact={!!user} mobile={mobile} select={setDraft}
+          editing={!!draft} fullDay={!user && fullDay} toggleHours={() => setFullDay(!fullDay)} />)}
     {draft && <ScheduleDialog {...draft} close={() => setDraft(undefined)} />}
   </section>
 }
