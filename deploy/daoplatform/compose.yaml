@@ -1,0 +1,167 @@
+# Review template only. No default services, host ports or automatic restart.
+# Resolve and verify each image by digest before approving a specific generation.
+name: osborn-pa-dao
+services:
+  db:
+    profiles: [restore]
+    image: public.ecr.aws/docker/library/postgres@sha256:${PA_PG17_DIGEST:?approved PG 17.12 digest required}
+    platform: linux/amd64
+    pull_policy: never
+    restart: "no"
+    environment:
+      POSTGRES_USER: ospa
+      POSTGRES_DB: ospa
+      PGDATA: /var/lib/postgresql/data
+    # The external volume must already contain an isolated, restored cluster.
+    # Never let the standard entrypoint bootstrap an empty database.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        test "$$(cat "$$PGDATA/PG_VERSION")" = 17
+        test -s "$$PGDATA/global/pg_control"
+        exec docker-entrypoint.sh postgres
+    volumes:
+      - restored:/var/lib/postgresql/data
+    networks: [data]
+    stop_grace_period: 90s
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -U ospa -d ospa"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    profiles: [single-writer]
+    image: ghcr.io/osborn-studio/osborn-pa-team@sha256:${PA_IMAGE_DIGEST:?approved GitHub image digest required}
+    platform: linux/amd64
+    pull_policy: never
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file:
+      - path: /etc/osborn-pa/runtime/app.env
+        format: raw
+    environment: &restored_environment
+      PORT: "3000"
+      PUBLIC_ORIGIN: https://pa.daoplatform.ai
+      EXISTING_MEMBERS_ONLY: "true"
+      RESTORED_CLUSTER_ID: ${PA_RESTORED_CLUSTER_ID:?independently verified restore cluster required}
+      PA_APPROVED_ORG: ${PA_APPROVED_ORG:?verified existing active organization required}
+      CRM_APP_USER_ID: ${PA_CRM_APP_USER_ID:?verified existing CRM application identity required}
+    # Reject a copied source connection string before the normal entrypoint can
+    # migrate or start consumers. Do not print URL parser errors or env values.
+    entrypoint: &guarded_start
+      - /bin/sh
+      - -ec
+      - |
+        node -e '
+          const url = URL.parse(process.env.DATABASE_URL || "")
+          const legacy = URL.parse(process.env.LEGACY_PUBLIC_ORIGIN || "")
+          if (!url || !["postgres:", "postgresql:"].includes(url.protocol) ||
+              url.hostname !== "db" || (url.port && url.port !== "5432") ||
+              url.username !== "ospa" || url.pathname !== "/ospa" || url.search || url.hash ||
+              !legacy || legacy.protocol !== "https:" || legacy.origin !== process.env.LEGACY_PUBLIC_ORIGIN ||
+              legacy.origin === process.env.PUBLIC_ORIGIN || process.env.EXISTING_MEMBERS_ONLY !== "true" ||
+              !/^[1-9][0-9]{0,19}$$/.test(process.env.RESTORED_CLUSTER_ID || "") ||
+              !process.env.ORGS || process.env.ORGS.includes(",") || process.env.ORGS !== process.env.PA_APPROVED_ORG) {
+            console.error("Expected the one approved organization and local restored database")
+            process.exit(1)
+          }
+        '
+        test -s apps/server/dist/verify.js
+        exec "$$@"
+      - pa-start
+    command: ["node", "apps/server/dist/main.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      data: {}
+      feishu_egress: {}
+      web:
+        aliases: [pa-web]
+      gateway:
+        aliases: [pa-backend]
+    stop_grace_period: 120s
+    mem_limit: 512m
+
+  verify:
+    profiles: [verify]
+    image: ghcr.io/osborn-studio/osborn-pa-team@sha256:${PA_IMAGE_DIGEST:?approved GitHub image digest required}
+    platform: linux/amd64
+    pull_policy: never
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file:
+      - path: /etc/osborn-pa/runtime/app.env
+        format: raw
+    environment:
+      <<: *restored_environment
+      PGOPTIONS: "-c default_transaction_read_only=on"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+    healthcheck:
+      disable: true
+    mem_limit: 256m
+    entrypoint: *guarded_start
+    command: ["node", "apps/server/dist/verify.js"]
+
+  crm-gateway:
+    profiles: [integration]
+    image: docker.io/library/caddy@sha256:${PA_CADDY_DIGEST:?approved Caddy digest required}
+    platform: linux/amd64
+    pull_policy: never
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/data, /config, /tmp]
+    mem_limit: 128m
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      gateway: {}
+      crm:
+        aliases: [pa-api.daoplatform.ai]
+    volumes:
+      - type: bind
+        source: ./private.Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/osborn-pa/crm-tls
+        target: /run/pa-tls
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  data:
+    internal: true
+  gateway:
+    internal: true
+  # Dedicated, approved outbound access is needed for Feishu OAuth, API and WS.
+  # Enforce egress policy on the host before allowing the app to start.
+  feishu_egress:
+    external: true
+    name: pa_feishu_egress
+  web:
+    external: true
+    name: pa_web_private
+  crm:
+    external: true
+    name: pa_crm_private
+volumes:
+  restored:
+    external: true
+    name: ${PA_RESTORED_VOLUME:?approved isolated restored volume required}

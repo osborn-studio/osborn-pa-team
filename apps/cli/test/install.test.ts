@@ -78,7 +78,8 @@ it('can install offline even with invalid server settings and an unreadable logi
   writeFileSync(config, 'invalid-private-config')
   const result = await run(['install', '--json'], { ...env, OSPA_SERVER: 'invalid' })
   expect(result.code, result.stderr).toBe(0)
-  expect(JSON.parse(result.stdout).nextStep).toBe('运行 ospa login')
+  expect(JSON.parse(result.stdout).nextStep).toContain('运行 ospa login --server URL')
+  expect(JSON.parse(result.stdout).nextStep).toContain('本人飞书账号')
   expect(result.stdout + result.stderr).not.toContain('invalid-private-config')
   expect(readFileSync(config, 'utf8')).toBe('invalid-private-config')
   expect(calls).toHaveLength(0)
@@ -156,11 +157,36 @@ it('reports foreign and blocked Skills but updates a linked Skill folder', async
   expect(result.stdout + result.stderr).not.toContain(token)
   expect(result.stdout + result.stderr).not.toContain(origin)
   const data = JSON.parse(result.stdout)
-  expect(data).toMatchObject({ binDir: bin, skills: ['MiniMax Code'], path: expect.any(String), nextStep: null })
+  expect(data).toMatchObject({ binDir: bin, skills: ['MiniMax Code'], path: expect.any(String),
+    nextStep: expect.stringContaining('迁移后请重新运行 ospa login --server URL') })
   expect(data.warnings).toEqual(expect.arrayContaining([expect.stringContaining(universal), expect.stringContaining('WorkBuddy')]))
   expect(readFileSync(foreign, 'utf8')).toBe(original)
   expect(lstatSync(linked).isSymbolicLink()).toBe(true)
   expect(readFileSync(join(target, 'SKILL.md'), 'utf8')).toBe(skill)
+})
+
+it('installs the same team Skill in detected WorkBuddy and Antigravity profiles without login', async () => {
+  const { home, install, calls, config } = await fixture()
+  const cli = '.gemini/antigravity-cli'
+  const shared = '.gemini/config'
+  mkdirSync(join(home, '.workbuddy'))
+  mkdirSync(join(home, cli, 'skills'), { recursive: true })
+  mkdirSync(join(home, shared))
+  const first = await install('--json')
+  expect(first.code, first.stderr).toBe(0)
+  expect(JSON.parse(first.stdout).skills).toEqual([universal, 'WorkBuddy', 'Antigravity CLI'])
+  expect(existsSync(join(home, shared, 'skills'))).toBe(false)
+  mkdirSync(join(home, shared, 'skills'))
+  const next = await install('--json')
+  expect(next.code, next.stderr).toBe(0)
+  expect(JSON.parse(next.stdout).skills).toEqual([universal, 'WorkBuddy', 'Antigravity CLI', 'Antigravity'])
+  for (const folder of ['.agents', '.workbuddy', cli, shared]) {
+    expect(readFileSync(join(home, folder, skillFile), 'utf8')).toBe(skill)
+  }
+  expect(skill).toContain('ospa me --json')
+  expect(skill).not.toContain('Tailscale')
+  expect(existsSync(config)).toBe(false)
+  expect(calls).toHaveLength(0)
 })
 
 it('rejects install arguments and unrelated options', () => {

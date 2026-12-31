@@ -158,7 +158,7 @@ export function Tasks({ assignee }: { assignee?: string }) {
   const tasks = useLoad('GET /api/tasks', { query: {
     assignee: view === '我负责的' ? assignee : 'all', creator: view === '我指派的' ? me.id : undefined,
     status: status === 'open' ? undefined : status,
-  } })
+  } }, { poll: assignee === undefined })
   if (assignee) return <div className="panel">
     <h3>任务</h3><Load state={tasks} />
     {tasks.data?.items.length === 0 && <Empty>没有你可见的未完成任务。</Empty>}

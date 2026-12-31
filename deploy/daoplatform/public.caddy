@@ -1,0 +1,35 @@
+# Review fragment for the existing HTTPS edge. Never import alongside maintenance.
+# Do not enable until Feishu app visibility, TLS, rate limits and logs are reviewed.
+https://pa.daoplatform.ai {
+	log_skip
+	@bearer header Authorization *
+	@entry {
+		method GET
+		path / /assets/* /auth/feishu/start /auth/feishu/callback /auth/feishu/calendar
+	}
+	@logout {
+		method POST
+		path /auth/logout
+	}
+	@browser {
+		method GET POST PATCH DELETE PUT
+		path_regexp api ^/api/(activity|apps|blocks|calendar|goals|import|key-results|me|members|objectives|projects|search|tasks|team|today|cli/tokens)(/|$)
+	}
+	@guide {
+		method GET
+		path /api/guide
+	}
+	route {
+		respond @bearer 403
+		reverse_proxy @entry pa-web:3000
+		reverse_proxy @logout pa-web:3000
+		reverse_proxy @browser pa-web:3000
+		handle @guide {
+			forward_auth pa-web:3000 {
+				uri /api/me
+			}
+			reverse_proxy pa-web:3000
+		}
+		respond 404
+	}
+}

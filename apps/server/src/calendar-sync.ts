@@ -92,7 +92,7 @@ async function round(deps: Deps, userId: string) {
     const window = await readWindow(api, now())
     stage = 'get'
     const snapshot = await locked(ctx => stored(ctx, window))
-    await verify(api, window, snapshot, config.publicOrigin)
+    await verify(api, window, snapshot, config.publicOrigin, config.legacyPublicOrigin)
     stage = 'apply'
     const result = await locked((ctx, c) => reconcile(ctx, window, c.can_write))
     counts = result.counts
@@ -123,7 +123,11 @@ async function round(deps: Deps, userId: string) {
     if (error instanceof Stopped) return
     failure(error)
     const e = error instanceof FeishuError ? error : undefined
-    const stop = error instanceof MissingGrant || (stage === 'token' && expired.has(e?.code ?? 0))
+    // Missing primary-calendar consent cannot be fixed by polling. Preserve the
+    // queue, mappings and token pair. 429 and server failures are still retried.
+    const consentRequired = stage === 'primary' && e?.code === 99991679 &&
+      [200, 400, 401, 403].includes(e.status ?? 0)
+    const stop = consentRequired || error instanceof MissingGrant || (stage === 'token' && expired.has(e?.code ?? 0))
     try {
       await locked(({ tx, now }, c) => {
         const wait = Math.max(retry[c.failures] ?? 600, e?.retryAfter ?? 0)

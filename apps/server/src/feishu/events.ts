@@ -18,6 +18,8 @@ const change = z.object({
 const silent = { trace() {}, debug() {}, info() {}, warn() {}, error() {} }
 
 export class CalendarDispatcher extends EventDispatcher {
+  private stopped = false
+  private readonly pending = new Set<Promise<void>>()
   constructor(
     private db: Db,
     private org: Pick<Org, 'slug' | 'tenantKey'>,
@@ -28,7 +30,19 @@ export class CalendarDispatcher extends EventDispatcher {
   }
 
   // WSClient invokes this before the default dispatcher merges event fields into the header.
-  override async invoke(input: unknown) {
+  override invoke(input: unknown) {
+    if (this.stopped) return Promise.resolve()
+    const task = this.receive(input).finally(() => this.pending.delete(task))
+    this.pending.add(task)
+    return task
+  }
+
+  async drain() {
+    this.stopped = true
+    await Promise.all(this.pending)
+  }
+
+  private async receive(input: unknown) {
     try {
       const parsed = change.safeParse(input)
       if (!parsed.success) return this.record('event.ignored', { stage: 'shape' })
@@ -48,6 +62,7 @@ export class CalendarDispatcher extends EventDispatcher {
 
 export function startEvents(orgs: Iterable<Org>, db: Db, now: () => Date, record: Logger = log) {
   const clients: WSClient[] = []
+  const dispatchers: CalendarDispatcher[] = []
   for (const org of orgs) {
     const connected = () => record('ws.connected', { org: org.slug })
     const onError = (error: unknown) => record('ws.error', { errorName: errorFields(error).errorName })
@@ -57,12 +72,15 @@ export function startEvents(orgs: Iterable<Org>, db: Db, now: () => Date, record
       onReconnecting: () => record('ws.reconnecting', { org: org.slug }),
     })
     clients.push(client)
-    void client.start({ eventDispatcher: new CalendarDispatcher(db, org, now, record) })
+    const eventDispatcher = new CalendarDispatcher(db, org, now, record)
+    dispatchers.push(eventDispatcher)
+    void client.start({ eventDispatcher })
       .catch(onError)
   }
   return {
-    close() {
+    async close() {
       for (const client of clients) client.close({ force: true })
+      await Promise.all(dispatchers.map(dispatcher => dispatcher.drain()))
     },
   }
 }

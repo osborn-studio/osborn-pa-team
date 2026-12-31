@@ -16,6 +16,8 @@ const tools = {
   '.agents': '通用（Codex、Gemini、Kimi Code、ZCode、DeepSeek Harness）',
   '.claude': 'Claude Code',
   '.workbuddy': 'WorkBuddy',
+  '.gemini/antigravity-cli': 'Antigravity CLI',
+  '.gemini/config': 'Antigravity',
   '.minimax': 'MiniMax Code',
 }
 
@@ -69,6 +71,8 @@ function installSkills() {
   for (const [folder, name] of Object.entries(tools)) {
     const root = join(home, folder)
     if (folder !== '.agents' && !existsSync(root)) continue
+    // Respect existing shared and CLI-specific Antigravity skill directories.
+    if (folder.startsWith('.gemini/') && !existsSync(join(root, 'skills'))) continue
     const dir = join(root, 'skills', 'osborn-pa-team')
     const file = join(dir, 'SKILL.md')
     try {
@@ -141,7 +145,9 @@ export function install(signedIn: boolean) {
   installCli()
   const onPath = process.env.PATH?.split(delimiter).some(dir => dir && relative(dir, binDir) === '')
   const path = onPath ? 'PATH 已包含安装目录' : updatePath()
-  const nextStep = [!onPath && '重新打开终端', !signedIn && '运行 ospa login'].filter(Boolean).join('，') || null
+  const login = '运行 ospa login --server URL（将 URL 换成管理员确认的团队版 HTTPS 地址），用本人飞书账号确认设备'
+  const nextStep = [!onPath && '重新打开终端', signedIn ? '已有登录配置，迁移后请重新' + login : login]
+    .filter(Boolean).join('，')
   return { binDir, ...installSkills(), path, nextStep }
 }
 

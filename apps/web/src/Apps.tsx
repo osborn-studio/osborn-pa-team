@@ -110,7 +110,7 @@ export function Apps({ onChange }: { onChange: () => void }) {
     {feedback}
     <a href="/api/guide">对接说明</a>
     <pre>{location.origin}/api/guide</pre>
-    <p className="meta">把这个地址发给开发的同事或 AI 工具</p>
+    <p className="meta">请先确认获准的对接地址和权限。请勿转发登录信息或密钥。</p>
     {creating && <NewApp close={() => setCreating(false)} created={showKey} />}
     {issued && <KeyDialog issued={issued} close={() => setIssued(undefined)} />}
   </section>

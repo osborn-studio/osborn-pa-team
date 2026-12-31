@@ -55,6 +55,8 @@ const created = success.extend({ data: z.object({ event: event.pick({ event_id: 
 
 export function refusal(error: unknown) {
   if (!(error instanceof FeishuError)) return false
+  // A transient HTTP failure cannot confirm an event-level refusal, even with a 193xxx body.
+  if (error.status === 429 || (error.status ?? 0) >= 500) return false
   const code = error.code ?? 0
   const group = Math.floor(code / 1000)
   if (group === 193) return true

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { UserCode, type Me } from '@ospa/contract'
 import { loginUrl, message, request, RequestError } from './api'
+import { finishLogin, pendingLogin, readHint, rememberLogin, writeHint } from './entry'
 import { Account, Notify } from './ui'
 import { Today } from './Today'
 import { Calendar } from './Calendar'
@@ -41,7 +42,7 @@ function Shell({ me }: { me: Me }) {
   const [page, id] = hash.slice(1).split('/')
   const current = page && routes.includes(page) ? page : 'today'
   const key = 'ospa.visibility.' + me.id
-  const [welcome, setWelcome] = useState(() => !localStorage.getItem(key))
+  const [welcome, setWelcome] = useState(() => !readHint(key, 'localStorage'))
   useEffect(() => {
     function navigate() {
       setHash(location.hash)
@@ -62,14 +63,13 @@ function Shell({ me }: { me: Me }) {
     <main>
       {welcome && current !== 'settings' && <aside className="note">
         <VisibilityGuide />
-        <button className="btn" onClick={() => { localStorage.setItem(key, '1'); setWelcome(false) }}>知道了</button>
+        <button className="btn" onClick={() => { writeHint(key, '1', 'localStorage'); setWelcome(false) }}>知道了</button>
       </aside>}
       <Page name={current} id={id} />
     </main>
   </div>
 }
 
-let redirected = false
 const pending = 'ospa.pendingCli'
 
 export function App() {
@@ -77,9 +77,10 @@ export function App() {
   const login = params.get('login')
   const failure = login === 'failed' ? '登录失败' : login === 'cancelled' ? '你取消了授权' : ''
   const start = loginUrl(params)
-  const [cli] = useState(() => params.get('cli') ?? sessionStorage.getItem(pending))
+  const [cli] = useState(() => params.get('cli') ?? readHint(pending))
   const [me, setMe] = useState<Me | null>()
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [toast, setToast] = useState('')
   const [attempt, setAttempt] = useState(0)
 
@@ -104,25 +105,31 @@ export function App() {
       try {
         const user = await request('GET /api/me', {}, controller.signal)
         if (controller.signal.aborted) return
-        if (!signedIn && sessionStorage.getItem('ospa.calendar')) {
-          sessionStorage.removeItem('ospa.calendar')
+        const destination = pendingLogin(routes)
+        finishLogin()
+        if (!signedIn && readHint('ospa.calendar')) {
+          writeHint('ospa.calendar', null)
           history.replaceState(null, '', '/#settings')
           const connected = user.calendar.status === 'read' || user.calendar.status === 'write'
           setToast(failure || (connected ? '飞书日历已连接，正在同步。' : '日历未连接，请重新授权。'))
+        } else if (!signedIn && !cli && !location.hash && !location.search && destination && destination !== '/') {
+          history.replaceState(null, '', destination)
         }
         signedIn = true
-        sessionStorage.removeItem(pending)
+        writeHint(pending, null)
         setError('')
+        setNotice('')
         setMe(user)
       } catch (err) {
         if (controller.signal.aborted) return
         if (!(err instanceof RequestError && err.detail.code === 'unauthorized')) return setError(message(err))
         const initial = !signedIn
         signOut()
-        if (cli && UserCode.safeParse(cli).success) sessionStorage.setItem(pending, cli)
-        if (initial && !failure && !redirected) {
-          redirected = true
-          location.replace(start)
+        if (cli && UserCode.safeParse(cli).success) writeHint(pending, cli)
+        if (initial && !failure) {
+          if (pendingLogin(routes)) setNotice('未能确认登录状态，请从飞书工作台重新登录。')
+          else if (!rememberLogin(routes)) setNotice('当前窗口无法保存登录进度，请手动登录。')
+          else location.replace(start)
         }
       }
     }
@@ -143,9 +150,13 @@ export function App() {
 
   if (!me) return <main>
     {failure && <p role="alert">{failure}，请重新登录。</p>}
+    {notice && <p role="alert">{notice}</p>}
     {error ? <p role="alert">{error} <button className="btn" onClick={() => setAttempt(a => a + 1)}>重试</button></p>
       : me === undefined && <p>正在验证身份…</p>}
-    {(failure || me === null) && <button className="btn primary" onClick={() => location.assign(start)}>重新登录</button>}
+    {(failure || me === null) && <button className="btn primary" onClick={() => {
+      if (!pendingLogin(routes)) rememberLogin(routes)
+      location.assign(start)
+    }}>重新登录</button>}
   </main>
   return <Account.Provider value={me}><Notify.Provider value={setToast}>
     {cli !== null ? <Approval code={cli} /> : <Shell key={me.id} me={me} />}

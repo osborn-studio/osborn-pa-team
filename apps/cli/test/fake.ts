@@ -87,7 +87,7 @@ export async function testServer(handler: RequestListener) {
     if (failures.length) throw failures[0]
   })
   const addr = server.address()
-  const origin = addr && typeof addr !== 'string' ? 'http://127.0.0.1:' + addr.port : 'http://ospa.test'
+  const origin = addr && typeof addr !== 'string' ? 'http://127.0.0.1:' + addr.port : 'http://127.0.0.1'
   const preload = addr ? [] : ['--import', new URL('./pipe.ts', import.meta.url).href]
   if (!addr && !process.features.typescript) preload.unshift('--experimental-strip-types', '--disable-warning=ExperimentalWarning')
   function connect(child: ChildProcess) {

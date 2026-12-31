@@ -152,7 +152,7 @@ export async function run(args: Args, log: (line: string) => void, protect: (sec
   const { command, fields, id } = args
   if (command === 'install') return install(hasLogin())
   if (command === 'mcp config') return mcpConfig()
-  const api = new Client(fields.server)
+  const api = new Client(fields.server, protect)
   switch (command) {
     case 'login': return api.login(log)
     case 'logout': return api.logout()

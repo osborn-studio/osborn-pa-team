@@ -1,0 +1,7 @@
+# Alternative to public.caddy. No upstream, login, redirect or cookies.
+https://pa.daoplatform.ai {
+	log_skip
+	header Cache-Control "no-store"
+	header Retry-After "300"
+	respond "PA is temporarily unavailable for scheduled maintenance." 503
+}

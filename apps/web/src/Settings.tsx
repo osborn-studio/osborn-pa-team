@@ -3,6 +3,7 @@ import { UserCode, type CliToken, type Member } from '@ospa/contract'
 import { endSession, message, useLoad } from './api'
 import { Apps } from './Apps'
 import { shanghai } from './dates'
+import { showCliSetup, writeHint } from './entry'
 import { Dialog, Empty, Load, managerNames, Segments, useMe, useWrite } from './ui'
 
 export function VisibilityGuide() {
@@ -63,16 +64,14 @@ function Device({ token }: { token: CliToken }) {
   </div>
 }
 
-function CliSetup() {
-  const tokens = useLoad('GET /api/cli/tokens')
+function CliInstructions() {
   const [system, setSystem] = useState(() => /Windows/i.test(navigator.userAgent) ? 'Windows' : 'Mac 或 Linux')
   const terminal = system === 'Windows' ? ' PowerShell' : '终端'
   const url = location.origin + '/cli/ospa.mjs'
   const install = system === 'Windows'
     ? `curl.exe -fsSLo "$env:TEMP\\ospa.mjs" ${url}; if ($?) { node "$env:TEMP\\ospa.mjs" install }`
     : `curl -fsSLo "\${TMPDIR:-/tmp}/ospa.mjs" --compressed ${url} && node "\${TMPDIR:-/tmp}/ospa.mjs" install`
-  return <section className="panel">
-    <h3>命令行和 AI 工具</h3>
+  return <>
     <p>请先安装 <a href="https://nodejs.org/zh-cn/download">Node.js 22 或更高版本</a>，再确认你的电脑系统。</p>
     <div role="group" aria-label="电脑系统">
       <Segments options={['Mac 或 Linux', 'Windows']} value={system} onChange={setSystem} />
@@ -80,14 +79,24 @@ function CliSetup() {
     <p><strong>命令 1</strong>　打开{terminal}，复制下面的命令，粘贴后按回车安装 ospa。以后再次运行命令 1 就能更新。</p>
     <pre style={{ whiteSpace: 'pre-wrap', userSelect: 'all' }}>{install}</pre>
     <p><strong>命令 2</strong>　重新打开{terminal}，运行下面的命令。用浏览器打开显示的网址，核对确认码并确认登录。</p>
-    <pre style={{ userSelect: 'all' }}>ospa login</pre>
-    <p>安装时，Claude Code、Codex、Kimi Code、ZCode 等 AI 工具也会学会使用 ospa。登录后，你可以直接说「在 Osborn PA 团队版里看看我今天有什么安排」。</p>
+    <pre style={{ userSelect: 'all' }}>ospa login --server {location.origin}</pre>
+    <p>在支持 ospa 的 AI 工具中，请先核对团队版账号和授权范围，再查询今天的安排。</p>
     <p>请允许 Codex 在运行 ospa 时联网。</p>
     <p>如果 AI 工具没有终端，请在电脑的{terminal}里运行 <code>ospa mcp config</code>，把输出粘贴到工具的 MCP 设置里。</p>
-    <p className="note">AI 工具读取的内容会发送给该工具的模型提供商。</p>
+  </>
+}
+
+function CliSetup() {
+  const tokens = useLoad('GET /api/cli/tokens')
+  const enabled = showCliSetup()
+  return <section className="panel">
+    <h3>命令行和 AI 工具</h3>
+    <p>飞书登录不会自动授权 AI 工具。请只确认自己发起、确认码一致的设备登录。</p>
+    {enabled ? <CliInstructions /> : <p>请联系管理员确认可用的命令行和 MCP 入口。你可以在此查看和撤销已登录的设备。</p>}
+    <p className="note">AI 工具读取的内容可能会发送给该工具的模型提供商。</p>
     <h4>已登录的电脑</h4>
     <Load state={tokens} />
-    {tokens.data?.items.length === 0 && <Empty>还没有登录的电脑。运行上面的命令开始登录。</Empty>}
+    {tokens.data?.items.length === 0 && <Empty>还没有登录的电脑。{enabled && '运行上面的命令开始登录。'}</Empty>}
     {tokens.data?.items.map(token => <Device key={token.id} token={token} />)}
   </section>
 }
@@ -131,7 +140,7 @@ function CalendarSettings() {
     <h3>飞书日历{tag && <>　<span className="tag">{tag}</span></>}</h3>
     {status === 'off' && <p>连接后，飞书里的日程会显示在这里，你在这里排的时间也会写进飞书日历。</p>}
     {status === 'read' && <p>飞书日程已显示在日历里。重新授权后可双向同步，你排的时间也会写进飞书。</p>}
-    {status === 'expired' && <p>请重新授权，同步会从上次的位置继续。</p>}
+    {status === 'expired' && <p>请确认飞书主日历读取权限并重新授权。待同步安排已保留，无需断开连接。</p>}
     {active && <p>{lastSyncAt ? '上次同步 ' + shanghai(lastSyncAt).replace('T', ' ') : '正在进行第一次同步'}</p>}
     {active && failing && <p className="late">上次同步没有成功，系统会自动重试。</p>}
     <p className="meta">同事只看到你忙碌的时间。负责人能看到飞书日程的标题，飞书里设为私密的除外。标为空闲或已拒绝的日程不会显示。</p>
@@ -143,7 +152,7 @@ function CalendarSettings() {
         })}>{busy ? '同步中…' : '立即同步'}</button>
         : <button className="btn primary" disabled={connecting} onClick={() => {
           setConnecting(true)
-          sessionStorage.setItem('ospa.calendar', 'pending')
+          writeHint('ospa.calendar', 'pending')
           location.assign('/auth/feishu/calendar')
         }}>{connecting ? '连接中…' : status === 'off' ? '连接日历' : '重新授权'}</button>}
       {status !== 'off' && <button className="btn" disabled={busy || connecting} onClick={() => setConfirming(true)}>断开连接</button>}
@@ -195,7 +204,7 @@ export function Approval({ code }: { code: string }) {
     <header><h2>命令行登录</h2><p>{me.name} · {me.orgName}</p></header>
     <div className="panel">
       {decision ? <p>{decision}</p> : UserCode.safeParse(code).success
-        ? <Decision code={code} done={setDecision} /> : <p role="alert">确认码格式不正确，请在电脑上重新运行 ospa login。</p>}
+        ? <Decision code={code} done={setDecision} /> : <p role="alert">确认码格式不正确，请在电脑上核对团队版地址并重新登录。</p>}
       <a href="/">返回今日</a>
     </div>
   </main>
@@ -220,6 +229,6 @@ function Decision({ code, done }: { code: string, done: (message: string) => voi
           { params: { userCode: code } }, '已拒绝登录', () => done('已拒绝登录，这台电脑无法访问你的内容。'))}>{busy ? '处理中…' : '拒绝'}</button>
       </div>
       {feedback}
-    </> : (login || info.error) && <p>如果确认码失效，请在电脑上重新运行 ospa login。</p>}
+    </> : (login || info.error) && <p>如果确认码失效，请核对获准的团队版地址，重新运行 ospa login --server URL。</p>}
   </>
 }

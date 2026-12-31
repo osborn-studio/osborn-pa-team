@@ -257,7 +257,7 @@ it.each([
   await click(next)
   expect(screen.getByRole('button', { name: next, pressed: true })).toBeTruthy()
   expect(screen.getByText(/^curl/).textContent).toBe(commands[next])
-  expect(screen.getByText('ospa login')).toBeTruthy()
+  expect(screen.getByText('ospa login --server ' + location.origin)).toBeTruthy()
 })
 
 it.each(['允许', '拒绝'])('命令行确认码和设备名称核对后可%s登录', async label => {
@@ -403,7 +403,7 @@ it('分页列表在重新可见时更新，保留正在编辑的表单', async (
 it.each([
   ['off', '', '连接日历', '连接后，飞书里的日程会显示在这里，你在这里排的时间也会写进飞书日历。'],
   ['read', '只读', '重新授权', '飞书日程已显示在日历里。重新授权后可双向同步，你排的时间也会写进飞书。'],
-  ['expired', '授权已失效', '重新授权', '请重新授权，同步会从上次的位置继续。'],
+  ['expired', '授权已失效', '重新授权', '请确认飞书主日历读取权限并重新授权。待同步安排已保留，无需断开连接。'],
 ] as const)('飞书日历 %s 显示授权入口和可见范围', async (status, tag, action, description) => {
   fake({}, '#settings', { ...member, calendar: { status, lastSyncAt: null, failing: status === 'read' } })
   const assign = vi.fn()
@@ -500,4 +500,70 @@ it('今日跨午夜、重叠安排只算当日一次，私人时间不显示内�
   expect(await screen.findByText(/安排了 2 小时/)).toBeTruthy()
   expect(screen.getAllByRole('button', { name: '忙碌' })).toHaveLength(2)
   expect(screen.queryByRole('button', { name: '完成' })).toBeNull()
+})
+
+it('任务页联动，停留前台每分钟可见新任务，隐藏时暂停，返回时立即更新', async () => {
+  vi.useFakeTimers()
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  let rows: Task[] = []
+  const load = vi.fn(() => list(...rows))
+  fake({ 'GET /api/tasks': load }, '#tasks')
+  await act(async () => { render(<App />) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  rows = [task]
+  await act(async () => { await vi.advanceTimersByTimeAsync(59_998) })
+  expect(load).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: task.title })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(load).toHaveBeenCalledTimes(2)
+  expect(screen.getByRole('button', { name: task.title })).toBeTruthy()
+  visibility.mockReturnValue('hidden')
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  rows = []
+  await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+  expect(load).toHaveBeenCalledTimes(2)
+  visibility.mockReturnValue('visible')
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(load).toHaveBeenCalledTimes(3)
+  expect(screen.queryByRole('button', { name: task.title })).toBeNull()
+})
+
+it('任务页联动，其他人移除任务时保留未保存的编辑，退出后刷新', async () => {
+  vi.useFakeTimers()
+  let rows = [task]
+  const load = vi.fn(() => list(...rows))
+  fake({ 'GET /api/tasks': (_, url) => url.searchParams.has('status') ? list() : load() }, '#tasks')
+  await act(async () => { render(<App />) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: task.title })) })
+  fill('标题', '未保存的计划')
+  rows = []
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+  expect(load).toHaveBeenCalledTimes(2)
+  expect(screen.getByDisplayValue('未保存的计划')).toBeTruthy()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+  expect(screen.queryByRole('button', { name: task.title })).toBeNull()
+})
+
+it('任务页联动，完成请求尚未返回时不并发刷新，提交后重新读取', async () => {
+  vi.useFakeTimers()
+  const load = vi.fn().mockReturnValueOnce(list(task)).mockReturnValue(list())
+  let finish: () => void
+  const submitted = new Promise<void>(resolve => { finish = resolve })
+  const complete = vi.fn(async () => {
+    await submitted
+    return { ...task, status: 'done', version: 2, doneAt: now }
+  })
+  fake({ 'GET /api/tasks': load, ['PATCH /api/tasks/' + task.id]: complete }, '#tasks')
+  await act(async () => { render(<App />) })
+  fireEvent.click(screen.getByRole('checkbox', { name: '完成 ' + task.title }))
+  expect(complete).toHaveBeenCalledOnce()
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(load).toHaveBeenCalledOnce()
+  await act(async () => { finish() })
+  expect(load).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('button', { name: task.title })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+  expect(load).toHaveBeenCalledTimes(3)
 })

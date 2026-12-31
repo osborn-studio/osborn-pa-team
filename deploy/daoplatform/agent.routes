@@ -1,0 +1,52 @@
+# Optional handlers INSIDE route, before the Authorization rejection, on a
+# separately protected, same-origin listener ONLY. Never imported by public.caddy.
+@device {
+	method POST
+	path /api/cli/login /api/cli/token
+	not header Authorization *
+}
+@approval {
+	method GET
+	path_regexp code ^/api/cli/login/[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$
+	header Cookie *
+	not header Authorization *
+}
+@decision {
+	method POST
+	path_regexp action ^/api/cli/login/[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/(approve|deny)$
+	header Cookie *
+	header Origin https://pa.daoplatform.ai
+	header Idempotency-Key *
+	not header Authorization *
+}
+@download {
+	method GET
+	path /cli/ospa.mjs
+	not header Authorization *
+}
+@personal {
+	method GET POST PATCH DELETE
+	path_regexp individual ^/api/(activity|blocks|goals|key-results|me|members|objectives|projects|search|tasks|team|today)(/|$)
+	header Authorization "Bearer ospa_*"
+}
+@personalPost {
+	method POST
+	path /api/calendar/sync /api/cli/logout /mcp
+	header Authorization "Bearer ospa_*"
+}
+reverse_proxy @device pa-web:3000 {
+	header_up -Cookie
+}
+reverse_proxy @approval pa-web:3000
+reverse_proxy @decision pa-web:3000
+reverse_proxy @download pa-web:3000 {
+	header_up -Cookie
+}
+reverse_proxy @personal pa-web:3000 {
+	header_up -Cookie
+	header_up X-OSPA-Channel personal
+}
+reverse_proxy @personalPost pa-web:3000 {
+	header_up -Cookie
+	header_up X-OSPA-Channel personal
+}

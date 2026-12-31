@@ -12,8 +12,11 @@ export function usage(message: string): never {
 
 export function serverUrl(value: string) {
   const url = URL.parse(value)
-  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password ||
-      url.pathname !== '/' || url.search || url.hash) usage('请提供完整的服务器地址，例如 https://example.com')
+  if (!url || !/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(value) || url.username || url.password ||
+      url.pathname !== '/' || url.search || url.hash ||
+      (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+    usage('请提供团队确认的 HTTPS 服务地址，不要包含路径、参数或登录信息。仅本机回环地址允许 HTTP。')
+  }
   return url.origin
 }
 

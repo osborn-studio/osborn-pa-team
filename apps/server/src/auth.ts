@@ -11,7 +11,6 @@ import type { AuthStage } from './log.js'
 import { saveTokens } from './tokens.js'
 
 const callback = '/auth/feishu/callback'
-const calendarScopes = ['offline_access', 'calendar:calendar']
 const failed = '/?login=failed'
 const attemptSeconds = 600
 
@@ -36,6 +35,8 @@ function forbidden(reply: FastifyReply, message: string) {
 
 export function authRoutes(app: FastifyInstance, deps: Deps) {
   const { config, db, now, fetch } = deps
+  const calendarScopes = ['offline_access', 'calendar:calendar']
+  if (config.primaryScope) calendarScopes.push(config.primaryScope)
   const redirectUri = config.publicOrigin + callback
 
   async function start(reply: FastifyReply, org: Org, userId?: string) {
@@ -128,7 +129,7 @@ export function authRoutes(app: FastifyInstance, deps: Deps) {
         await saveTokens(deps, user.id, tokens, org.slug)
       } else {
         stage = 'save'
-        const token = await createSession(db, org.slug, profile, now())
+        const token = await createSession(db, org.slug, profile, now(), config.existingMembersOnly)
         reply.setCookie(sessionCookie, token, { ...flags, maxAge: sessionSeconds })
       }
       deps.log(`${purpose}.ok`, { org: slug })

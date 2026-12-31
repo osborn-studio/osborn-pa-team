@@ -109,6 +109,7 @@ function render(command: string, data: unknown): string {
       const { status, lastSyncAt, failing } = me.calendar
       const active = status === 'read' || status === 'write'
       return lines(`${me.name}  ${me.orgName}  ${role(me.role)}`,
+        me.app !== null && '当前使用对接应用身份，不能代表个人操作',
         me.canSeeMe.length > 0 && '可查看非私人内容的负责人  ' + me.canSeeMe.map(m => m.name).join('、'),
         '飞书日历  ' + label[status],
         active && (lastSyncAt ? '上次同步 ' + time(lastSyncAt) : '正在进行第一次同步'),

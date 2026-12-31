@@ -167,3 +167,41 @@ it('distinguishes OAuth redirects from profile failures without echoing provider
   ])
   expect(lines.join('')).not.toContain('private')
 })
+
+it('prevents enrollment or identity changes in restored-member mode while keeping authorized sign-in', async () => {
+  const guarded = buildApp({ config: loadConfig({ ...env, EXISTING_MEMBERS_ONLY: 'true' }), db, now, fetch: api.fetch })
+  const attempt = async (person: typeof profile & { union_id?: string }) => {
+    const start = await guarded.inject('/auth/feishu/start')
+    const state = new URL(start.headers.location!).searchParams.get('state')!
+    approve(person)
+    return guarded.inject({ url: '/auth/feishu/callback?state=' + state + '&code=grant', cookies: { [login]: state } })
+  }
+  try {
+    expect((await attempt(profile)).headers.location).toBe('/?login=failed')
+    expect(await counts()).toEqual({ users: 0, sessions: 0, tokens: 0 })
+    await signIn()
+    await db.query("UPDATE users SET union_id = 'original'")
+    for (const person of [{ ...profile, open_id: 'not_enrolled' }, { ...profile, union_id: 'different' }]) {
+      expect((await attempt(person)).headers.location).toBe('/?login=failed')
+    }
+    expect((await attempt(profile)).headers.location).toBe('/')
+    expect((await db.query('SELECT role,union_id FROM users')).rows).toEqual([{ role: 'manager', union_id: 'original' }])
+    await db.query('UPDATE users SET active = false')
+    expect((await attempt(profile)).headers.location).toBe('/?login=failed')
+    expect(await counts()).toEqual({ users: 1, sessions: 2, tokens: 0 })
+  } finally { await guarded.close() }
+})
+
+it('limits an explicitly selected primary read scope to separate calendar consent', async () => {
+  expect(() => loadConfig({ ...env, FEISHU_PRIMARY_SCOPE: 'unrelated' })).toThrow('FEISHU_PRIMARY_SCOPE')
+  const config = loadConfig({ ...env, FEISHU_PRIMARY_SCOPE: 'calendar:calendar:readonly' })
+  const custom = buildApp({ config, db, now, fetch: api.fetch })
+  try {
+    const cookies = await signIn()
+    const enter = await custom.inject('/auth/feishu/start')
+    expect(new URL(enter.headers.location!).searchParams.has('scope')).toBe(false)
+    const consent = await custom.inject({ url: '/auth/feishu/calendar', cookies })
+    expect(new URL(consent.headers.location!).searchParams.get('scope'))
+      .toBe('offline_access calendar:calendar calendar:calendar:readonly')
+  } finally { await custom.close() }
+})

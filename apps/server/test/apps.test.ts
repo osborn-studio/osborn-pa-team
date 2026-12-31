@@ -368,3 +368,21 @@ it('never replays a key even if a client supplied an idempotency header', async 
     expect((await tx.query('SELECT FROM operations')).rows).toHaveLength(0)
   })
 })
+
+it('restricts CRM to the pinned existing application and separates personal device traffic', async () => {
+  const { manager } = await seed()
+  const { app: crm, token } = await issue(manager)
+  const other = await issue(manager, { name: 'Other' })
+  const { config } = await import('./harness.js')
+  const previous = config.crmAppUserId
+  const get = (key: string, channel: string) => app.inject({ url: '/api/me',
+    headers: { authorization: 'Bearer ' + key, 'x-ospa-channel': channel } })
+  try {
+    config.crmAppUserId = undefined
+    expect((await get(token, 'crm')).statusCode).toBe(401)
+    config.crmAppUserId = crm.id
+    expect((await get(token, 'crm')).statusCode).toBe(200)
+    expect((await get(other.token, 'crm')).statusCode).toBe(401)
+    expect((await get(token, 'personal')).statusCode).toBe(401)
+  } finally { config.crmAppUserId = previous }
+})

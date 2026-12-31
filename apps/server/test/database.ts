@@ -39,7 +39,11 @@ function isolatedPostgres(url: URL) {
 
 export function database() {
   if (process.env.TEST_DATABASE_URL) return isolatedPostgres(new URL(process.env.TEST_DATABASE_URL))
-  const pg = new PGlite()
+  return embeddedDatabase()
+}
+
+export function embeddedDatabase(directory?: string) {
+  const pg = new PGlite(directory)
   function adapt(client: PGlite | Transaction): Db {
     return {
       async query<T>(text: string, params?: unknown[]) {

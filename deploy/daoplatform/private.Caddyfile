@@ -1,0 +1,39 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Dedicated internal container with no published ports or public DNS record.
+https://pa-api.daoplatform.ai {
+	tls /run/pa-tls/fullchain.pem /run/pa-tls/key.pem
+	log_skip
+	@health {
+		method GET
+		path /healthz
+	}
+	@read {
+		method GET
+		path /api/members /api/activity
+	}
+	@create {
+		method POST
+		path /api/tasks
+		header Idempotency-Key *
+	}
+	@item {
+		method GET PATCH
+		path_regexp task ^/api/tasks/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+	}
+	@noAuth not header Authorization *
+	route {
+		request_header -Cookie
+		request_header X-OSPA-Channel crm
+		reverse_proxy @health pa-backend:3000
+		respond @noAuth 401
+		reverse_proxy @read pa-backend:3000
+		reverse_proxy @create pa-backend:3000
+		reverse_proxy @item pa-backend:3000
+		respond 404
+	}
+}

@@ -87,6 +87,25 @@ it('keeps reading after a stopped HTTP server, with no replies to notifications'
   await finish()
 })
 
+it('does not carry a stored MCP device login to a different server', async () => {
+  const { login, send, read, finish } = await start((_req, res) => { res.end() }, `
+    process.env.OSPA_SERVER = 'https://new.example.org'
+    globalThis.fetch = () => { throw new Error('Unexpected request') }
+  `)
+  login()
+  send(ping(1))
+  expect(await read()).toMatchObject({ id: 1, error: { message: expect.stringContaining('服务地址已变更') } })
+  await finish()
+})
+
+it('reports a blocked MCP gateway without printing its response body', async () => {
+  const { login, send, read, finish } = await start((_req, res) => { res.writeHead(403).end(token) })
+  login()
+  send(ping(1))
+  expect(await read()).toMatchObject({ id: 1, error: { message: expect.stringContaining('MCP 访问授权') } })
+  await finish()
+})
+
 it('uses the agreed version unless overridden and relays multiline SSE split inside UTF-8', async () => {
   const versionKey = 'io.modelcontextprotocol/protocolVersion'
   const progress = { ...rpc, method: 'notifications/progress', params: { progress: 1, progressToken: 1 } }

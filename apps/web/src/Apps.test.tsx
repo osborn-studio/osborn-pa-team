@@ -49,7 +49,7 @@ it('负责人在成员下方看到对接、上次使用时间、到期提醒和�
   }
   expect(screen.getByRole('link', { name: '对接说明' }).getAttribute('href')).toBe('/api/guide')
   expect(screen.getByText(location.origin + '/api/guide')).toBeTruthy()
-  expect(screen.getByText(/把这个地址发给开发的同事或 AI 工具/)).toBeTruthy()
+  expect(screen.getByText(/请勿转发登录信息或密钥/)).toBeTruthy()
   checkHeaders(fetcher)
 })
 

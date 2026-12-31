@@ -3,6 +3,7 @@ import { startSync } from './calendar-sync.js'
 import { ConfigError, loadConfig } from './config.js'
 import { postgres } from './db/index.js'
 import { migrate } from './db/migrate.js'
+import { verifyRestore } from './db/verify-restore.js'
 import { startEvents } from './feishu/events.js'
 import { errorFields, log } from './log.js'
 
@@ -16,7 +17,9 @@ try {
   try {
     stage = 'migrate'
     const directory = import.meta.filename.endsWith('.ts') ? '../migrations/' : './migrations/'
-    await migrate(db, new URL(directory, import.meta.url))
+    const migrations = new URL(directory, import.meta.url)
+    if (config.restoredClusterId) await verifyRestore(db, config, migrations)
+    else await migrate(db, migrations)
     stage = 'listen'
     const events = startEvents(config.orgs.values(), db, now)
     try {
@@ -38,7 +41,7 @@ try {
         await app.close()
       }
     } finally {
-      events.close()
+      await events.close()
     }
   } finally {
     await close()

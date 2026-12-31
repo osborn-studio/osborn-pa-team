@@ -292,6 +292,44 @@ it.each([190004, 190005, 190010])('leaves a throttled write pending for the rese
   expect(await connection()).toMatchObject({ failures: 1, next_run_at: new Date(+now() + 70_000) })
 })
 
+it.each([[429, 70], [503, 5]])('retains the create reservation on HTTP %i with an event error code', async (status, wait) => {
+  const { fake, round, create, list, connection } = await setup()
+  const block = await create()
+  fake.fail('create', status, 193100, 70)
+  await round()
+  expect(await list()).toMatchObject([{ id: block.id, sync: 'pending' }])
+  expect(await connection()).toMatchObject({ last_error: 'create', failures: 1,
+    next_run_at: new Date(+now() + wait * 1000) })
+  const key = fake.writes[0]!.url.searchParams.get('idempotency_key')
+  expect(await sql('SELECT key, remote_id FROM block_events')).toEqual([{ key, remote_id: null }])
+  advance(wait * 1000)
+  await round()
+  await round()
+  expect(fake.writes.map(w => w.url.searchParams.get('idempotency_key'))).toEqual([key, key])
+  expect(fake.events.size).toBe(1)
+  expect(await list()).toMatchObject([{ id: block.id, sync: 'synced' }])
+})
+
+it('retries a cancellation after HTTP 503 even if the error body says the event is gone', async () => {
+  const { fake, create, edit, round, list, remote, connection } = await setup()
+  const block = await create()
+  await round()
+  const remoteId = remote().event_id
+  await edit(block, { status: 'cancelled' })
+  fake.fail('remove', 503, 193003)
+  await round()
+  expect(await connection()).toMatchObject({ last_error: 'remove', failures: 1 })
+  expect(await list()).toMatchObject([{ id: block.id, status: 'cancelled', sync: 'pending' }])
+  expect(await sql('SELECT remote_id FROM block_events')).toEqual([{ remote_id: remoteId }])
+  advance(5000)
+  await round()
+  await round()
+  expect(fake.writes.map(w => w.action)).toEqual(['create', 'remove', 'remove'])
+  expect(fake.events.size).toBe(0)
+  expect(await sql('SELECT * FROM block_events')).toEqual([])
+  expect(await list()).toMatchObject([{ id: block.id, status: 'cancelled', sync: 'none' }])
+})
+
 it('honours the one-second delay, backoff and expiry when polling', async () => {
   const { start, create, round, fake, owner } = await setup()
   await round()
@@ -348,4 +386,32 @@ it('recovers a lost creation outside the import window even after the idempotenc
   expect(fake.events.size).toBe(1)
   expect(remote().summary).toBe('变更')
   expect(await sql('SELECT * FROM blocks')).toHaveLength(1)
+})
+
+it('holds missing primary calendar consent without deleting the queue and resumes after consent', async () => {
+  const { fake, create, round, me, connect, list, owner } = await setup()
+  await create()
+  fake.fail('primary', 403, 99991679)
+  await round()
+  expect(await me()).toMatchObject({ status: 'expired', failing: true })
+  const calls = fake.calls.length
+  await request(owner, 'POST', 'calendar/sync', 403)
+  await round()
+  expect(fake.calls).toHaveLength(calls)
+  expect(await list()).toMatchObject([{ sync: 'pending' }])
+  expect(await sql('SELECT 1 FROM block_events')).toHaveLength(0)
+  await connect()
+  await round()
+  await round()
+  expect(fake.writes).toHaveLength(1)
+  expect(await list()).toMatchObject([{ sync: 'synced' }])
+})
+
+it.each([429, 503])('does not infer missing consent from transient HTTP %i', async status => {
+  const { fake, me, round } = await setup()
+  fake.fail('primary', status, 99991679)
+  await round()
+  expect(await me()).toMatchObject({ status: 'write', failing: true })
+  await round()
+  expect(await me()).toMatchObject({ status: 'write', failing: false })
 })

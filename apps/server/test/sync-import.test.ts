@@ -189,15 +189,41 @@ it.each(['missing', 'cancelled', 'malformed attendees'])('skips only the unreada
   expect(fake.writes.map(c => c.action)).toEqual(['create', 'create'])
 })
 
+it.each([429, 503])('preserves imports when empty-view verification returns HTTP %i with a gone code', async status => {
+  const { fake, round, list, me, connection } = await setup(false)
+  fake.add()
+  fake.add({ summary: '保留' })
+  await round()
+  const before = await list()
+  expect(before).toHaveLength(2)
+  const lastSyncAt = (await me()).lastSyncAt
+  advance(1000)
+  fake.before = async ({ action }) => {
+    if (action === 'view') return Response.json({ code: 0, data: { items: [] } })
+    if (action === 'get') return Response.json({ code: 193003 }, { status })
+  }
+  await round()
+  expect(await list()).toEqual(before)
+  expect(await connection()).toMatchObject({ failures: 1, last_error: 'get' })
+  expect(await me()).toMatchObject({ failing: true, lastSyncAt })
+  fake.before = undefined
+  advance(5000)
+  await round()
+  expect(await list()).toEqual(before)
+  expect(await me()).toMatchObject({ failing: false })
+  expect(fake.writes).toHaveLength(0)
+})
+
 it('never treats an upstream failure as proof of deletion', async () => {
-  const { fake, round, create, list, me } = await setup()
+  const { fake, round, create, list, me, connection } = await setup()
   await create()
   await round()
   fake.events.clear()
   fake.fail('get', 503, 193003)
   await round()
-  expect(await me()).toMatchObject({ failing: false })
-  expect(await list()).toMatchObject([{ status: 'planned' }])
+  expect(await me()).toMatchObject({ failing: true })
+  expect(await connection()).toMatchObject({ failures: 1, last_error: 'get' })
+  expect(await list()).toMatchObject([{ status: 'planned', sync: 'synced' }])
 })
 
 it('does not import a stale instance if the event disappears during the attendee check', async () => {

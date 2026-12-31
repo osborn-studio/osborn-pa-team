@@ -45,7 +45,9 @@ export async function stored({ tx, user }: Context, window: Window) {
   return { links, sample }
 }
 
-export async function verify(api: Calendar, window: Window, snapshot: Awaited<ReturnType<typeof stored>>, origin: string) {
+export async function verify(
+  api: Calendar, window: Window, snapshot: Awaited<ReturnType<typeof stored>>, origin: string, legacyOrigin?: string,
+) {
   const { events, from, to } = window
   const seen = [...events.values()].filter(e => e !== null)
   const series = new Map<string, Remote[]>()
@@ -74,14 +76,28 @@ export async function verify(api: Calendar, window: Window, snapshot: Awaited<Re
     let item = id ? events.get(id) : undefined
     if (!id) {
       const marker = blockUrl(origin, link.id)
-      item = seen.find(e => e.description?.includes(marker))
-      // A future create can lose its answer long before it enters the import window.
-      if (!item && link.pending && link.agreed && !overlaps(link.agreed, from, to)) {
-        const start = Math.floor(Date.parse(link.agreed.start) / 1000)
-        const matches = await api.view(start, start + day)
-        const found = matches.find(e => e.status !== 'cancelled' && e.description?.includes(marker))
-        if (found) item = normalize(found)
+      const legacy = legacyOrigin && blockUrl(legacyOrigin, link.id)
+      const matches = (text?: string) => text?.includes(marker) ||
+        (legacy && text?.split(/\r?\n/).some(line => line.trim() === legacy))
+      const candidates = new Map<string, Remote>()
+      for (const e of seen) {
+        if (!matches(e.description)) continue
+        candidates.set(e.id, e)
+        if (!legacy) break // Original single-origin selection when the migration option is unset.
       }
+      // A future create can lose its answer long before it enters the import window.
+      // During a host change check both locations even if a match has already moved into view.
+      if ((!candidates.size || legacy) && link.pending && link.agreed && !overlaps(link.agreed, from, to)) {
+        const start = Math.floor(Date.parse(link.agreed.start) / 1000)
+        for (const e of await api.view(start, start + day)) {
+          if (e.status === 'cancelled' || !matches(e.description)) continue
+          candidates.set(e.event_id, normalize(e))
+          if (!legacy) break
+        }
+      }
+      // Fail the round before reconcile or another create. Do not pick a winner by response order.
+      if (candidates.size > 1) throw Object.assign(new Error(), { code: 'E_CALENDAR_MARKER_AMBIGUOUS' })
+      item = candidates.values().next().value
     } else if (!item) {
       const occurrences = series.get(id)
       if (occurrences) {

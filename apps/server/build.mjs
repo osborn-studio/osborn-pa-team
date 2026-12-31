@@ -3,8 +3,8 @@ import { build } from 'esbuild'
 import pkg from './package.json' with { type: 'json' }
 
 await build({
-  entryPoints: ['src/main.ts'],
-  outfile: 'dist/main.js',
+  entryPoints: ['src/main.ts', 'src/verify.ts'],
+  outdir: 'dist',
   bundle: true,
   platform: 'node',
   target: 'node22',

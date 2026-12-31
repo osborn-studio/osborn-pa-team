@@ -89,3 +89,19 @@ it('detects a silent Feishu connection after a 30 second ping timeout', () => {
   startEvents([{ slug: 'dm', name: '测试', appId: 'app', appSecret: 'secret', tenantKey: 'tenant' }], db, now, log)
   expect(ws.mock.lastCall?.[0].wsConfig).toEqual({ pingTimeout: 30 })
 })
+
+it('drains pending Feishu writes before database shutdown and stops accepting callbacks', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const query = vi.fn(async () => { await gate; return { rows: [], rowCount: 0 } })
+  const listener = new CalendarDispatcher({ ...db, query }, { slug: 'dm', tenantKey: 'tenant' }, now, log)
+  const pending = listener.invoke({ header, event })
+  let drained = false
+  const closed = listener.drain().then(() => { drained = true })
+  await listener.invoke({ header, event })
+  expect(drained).toBe(false)
+  expect(query).toHaveBeenCalledTimes(1)
+  release()
+  await Promise.all([pending, closed])
+  expect(drained).toBe(true)
+})

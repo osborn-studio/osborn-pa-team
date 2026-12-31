@@ -1,6 +1,6 @@
 # 接入 Osborn PA
 
-服务地址是 <{{PUBLIC_ORIGIN}}>。调用方须加入公司的 Tailscale 网络，公网主机无法直连。接口和参数见 `GET /api/openapi.json`。
+工作台地址是 <{{PUBLIC_ORIGIN}}>。飞书账号登录只建立网页会话。设备授权、日历授权和应用对接各自独立，并受在职状态、角色及项目可见范围限制。请负责人确认授权范围和实际可用的接口地址。下方示例仅在已开放相应路由的环境使用。工作台入口可能禁用 Bearer、设备登录、MCP 和 `GET /api/openapi.json`。不要向未确认的地址发送令牌。
 
 ## 验证密钥
 
@@ -31,4 +31,4 @@ curl -sS -H "Authorization: Bearer $OSPA_TOKEN" \
 
 在支持远程 MCP 的工具里配置 `{{PUBLIC_ORIGIN}}/mcp`，选择 Streamable HTTP，使用相同的 Bearer 密钥。先调用 `ospa_me` 检查身份。工具列表查询默认每页 50 条，搜索最多 20 条。使用 2025-03-26 版协议时，每批最多 20 条请求，超出上限整批不执行。
 
-个人使用本地工具时，运行 `ospa login` 和 `ospa mcp config` 获取配置。
+个人使用本地工具时，仅在获准的同源入口运行 `ospa login --server {{PUBLIC_ORIGIN}}`。本人用飞书账号核对设备验证码并确认后，用 `ospa me --json` 核对身份、组织和角色，再运行 `ospa mcp config`。不得把对接应用密钥交给个人 Agent。

@@ -8,8 +8,8 @@ import { CliError, serverUrl, usage } from './common.js'
 
 const dir = join(homedir(), '.config', 'ospa')
 const file = join(dir, 'config.json')
-const defaultServer = 'https://osborn-pa.tailb3422a.ts.net'
 const outdated = 'ospa 版本过旧，请重新运行安装命令更新'
+const loginRequired = '请先核对团队版地址，运行 ospa login --server URL，用本人飞书账号确认设备。'
 
 function config(): { server?: string, token?: string } {
   try {
@@ -25,7 +25,8 @@ function config(): { server?: string, token?: string } {
 
 export function hasLogin() {
   try {
-    return !!(process.env.OSPA_TOKEN || config().token)
+    new Client().requireLogin()
+    return true
   } catch {
     return false
   }
@@ -68,24 +69,38 @@ type Result<R extends Route> = Endpoints[R]['response'] | (R extends 'POST /api/
 
 export class Client {
   private stored = config()
-  private token = process.env.OSPA_TOKEN || this.stored.token
-  private server: string
+  private server?: string
 
-  constructor(server?: string, protect?: (secret: string) => void) {
+  constructor(server?: string, private protect?: (secret: string) => void) {
     if (this.stored.token) protect?.(this.stored.token)
-    this.server = serverUrl(server ?? (process.env.OSPA_SERVER || this.stored.server || defaultServer))
+    const selected = server ?? (process.env.OSPA_SERVER || this.stored.server)
+    if (selected !== undefined) this.server = serverUrl(selected)
+  }
+
+  private target() {
+    if (!this.server) throw new CliError(loginRequired, 4)
+    return this.server
   }
 
   requireLogin() {
-    if (!this.token) throw new CliError('尚未登录，请先运行 ospa login', 4)
-    return { server: this.server, token: this.token }
+    const server = this.target()
+    const token = process.env.OSPA_TOKEN || this.stored.token
+    if (!token) throw new CliError(loginRequired, 4)
+    // Never pair a stored login with a new origin, or an environment token with a saved origin.
+    if (process.env.OSPA_TOKEN && (!process.env.OSPA_SERVER || serverUrl(process.env.OSPA_SERVER) !== server)) {
+      throw new CliError('使用 OSPA_TOKEN 时必须同时明确指定对应的 OSPA_SERVER。', 4)
+    }
+    if (token === this.stored.token && (!this.stored.server || serverUrl(this.stored.server) !== server)) {
+      throw new CliError('服务地址已变更，不能沿用原登录。' + loginRequired, 4)
+    }
+    return { server, token }
   }
 
   async call<R extends Route>(route: R, data: unknown = {}, id?: string): Promise<Result<R>> {
     const schema = endpoints[route]
     const [method, path] = route.split(' ')
     if (path!.includes(':id') && !Id.safeParse(id).success) usage('请提供正确的编号或 UUID')
-    const url = new URL(path!.replace(':id', id ?? ''), this.server)
+    const url = new URL(path!.replace(':id', id ?? ''), this.target())
     const headers: Record<string, string> = {}
     let body: string | undefined
     if ('query' in schema) {
@@ -103,23 +118,24 @@ export class Client {
     }
     const anonymous = route === 'POST /api/cli/login' || route === 'POST /api/cli/token'
     if (!anonymous) {
-      this.requireLogin()
-      headers.Authorization = 'Bearer ' + this.token
+      headers.Authorization = 'Bearer ' + this.requireLogin().token
       if (method !== 'GET') headers['Idempotency-Key'] = randomUUID()
     }
 
     // Device codes are single-use and login requests cannot be deduplicated.
     const { res, text } = await request(url, { method, body, headers }, anonymous ? 1 : 3)
     const code = res.status === 401 ? 4 : res.status === 409 ? 3 : 1
+    const invalidReply = anonymous && [403, 404].includes(res.status)
+      ? '此入口无法使用设备登录，请核对团队版地址及 CLI 访问授权。' : outdated
     let payload: unknown
     try {
       if (text) payload = JSON.parse(text)
     } catch {
-      throw new CliError(outdated, code)
+      throw new CliError(invalidReply, code)
     }
     if (!res.ok) {
       const error = parseResponse(ApiError, payload)
-      if (!error.success) throw new CliError(outdated, code)
+      if (!error.success) throw new CliError(invalidReply, code)
       const { message, fields } = error.data.error
       throw new CliError([message, ...Object.values(fields ?? {}).flat()].join('\n'), code, error.data)
     }
@@ -130,13 +146,23 @@ export class Client {
   }
 
   async login(log: (message: string) => void) {
+    const server = this.target()
     const auth = await this.call('POST /api/cli/login', { name: hostname() })
-    log(`请在浏览器打开 ${auth.verifyUrl}，核对验证码 ${auth.userCode} 并确认登录。`)
+    this.protect?.(auth.deviceCode)
+    if (auth.verifyUrl !== server + '/?cli=' + auth.userCode) {
+      throw new CliError('设备确认链接与团队版地址不一致，已停止登录。请联系管理员核对入口。')
+    }
+    log(`请本人在浏览器打开 ${auth.verifyUrl}，用飞书账号登录，核对设备和验证码 ${auth.userCode} 后确认。`)
     const expires = Date.parse(auth.expiresAt)
     while (Date.now() < expires) {
       const result = await this.call('POST /api/cli/token', { deviceCode: auth.deviceCode })
       if (result) {
-        save(this.server, result.token)
+        this.protect?.(result.token)
+        if (result.user.app !== null) throw new CliError('设备登录必须使用个人飞书账号，未保存登录信息。')
+        save(server, result.token)
+        if (process.env.OSPA_TOKEN || process.env.OSPA_SERVER) {
+          log('环境变量会优先于本机登录配置。请核对目标地址和身份，再用 ospa me --json 验证。')
+        }
         return result.user
       }
       await sleep(Math.min(auth.interval * 1000, expires - Date.now()))
@@ -145,7 +171,8 @@ export class Client {
   }
 
   async logout() {
+    const { token } = this.requireLogin()
     await this.call('POST /api/cli/logout')
-    if (this.token === this.stored.token) rmSync(file, { force: true })
+    if (token === this.stored.token) rmSync(file, { force: true })
   }
 }

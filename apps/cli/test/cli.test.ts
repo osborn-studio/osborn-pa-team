@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { dirname } from 'node:path'
 import { CreateGoal, UpdateGoal } from '@ospa/contract'
 import { it, expect } from 'vitest'
+import { serverUrl } from '../src/common.js'
 import { fake, me, member, metadata, person, personal, start, token } from './fake.js'
 
 const goal = {
@@ -99,6 +100,73 @@ it('returns 4 for missing or revoked credentials and 1 for a forbidden request',
   expect(await run(['whoami'])).toMatchObject({ code: 4, stderr: '登录已过期\n' })
   expect((await run(['team'])).code).toBe(1)
   expect(calls).toHaveLength(2)
+})
+
+it('permits HTTPS origins and local development loopback only', () => {
+  expect(serverUrl('https://PA.example.org:443/')).toBe('https://pa.example.org')
+  for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+    expect(serverUrl('http://' + host + ':4200')).toBe('http://' + host + ':4200')
+  }
+  for (const value of ['http://pa.example.org', 'http://localhost.example.org', 'https://pa.example.org/sub',
+    'https://pa.example.org/?org=test', 'https://user@pa.example.org', 'https://pa.example.org/#']) {
+    expect(() => serverUrl(value)).toThrow('HTTPS')
+  }
+})
+
+it('requires an explicit first target and binds environment and saved tokens to the intended origin', async () => {
+  const { run, calls, config, origin, home } = await fake(() => ({ data: me }))
+  const empty = { OSPA_TOKEN: undefined, OSPA_SERVER: undefined }
+  expect(readFileSync(home + '/dist/ospa.mjs', 'utf8')).not.toContain('.ts.net')
+  for (const command of ['login', 'me']) {
+    expect(await run([command], empty)).toMatchObject({ code: 4, stderr: expect.stringContaining('login --server') })
+  }
+  mkdirSync(dirname(config), { recursive: true })
+  const saved = JSON.stringify({ server: 'https://previous.example.org', token })
+  writeFileSync(config, saved)
+  for (const envToken of [undefined, token]) {
+    const result = await run(['me'], { OSPA_TOKEN: envToken })
+    expect(result).toMatchObject({ code: 4, stderr: expect.stringContaining('服务地址已变更') })
+    expect(result.stderr).not.toContain(token)
+  }
+  expect((await run(['logout'], { OSPA_TOKEN: undefined })).code).toBe(4)
+  expect(readFileSync(config, 'utf8')).toBe(saved)
+  writeFileSync(config, JSON.stringify({ server: origin + '/', token }))
+  expect((await run(['me'], { OSPA_SERVER: undefined, OSPA_TOKEN: 'override' })).code).toBe(4)
+  expect(calls).toHaveLength(0)
+  expect((await run(['me'], { OSPA_TOKEN: undefined })).code).toBe(0)
+  expect(calls[0]?.headers.authorization).toBe('Bearer ' + token)
+})
+
+it('stops before displaying or polling a device prompt on a different origin', async () => {
+  const { run, calls, config } = await fake(() => ({ data: {
+    deviceCode: 'test-device-code', userCode: 'ABCD-EFGH', interval: 1,
+    verifyUrl: 'https://other.example.org/?cli=ABCD-EFGH', expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  } }))
+  const result = await run(['login', '--json'], { OSPA_TOKEN: undefined })
+  expect(result).toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining('设备确认链接') })
+  expect(result.stderr).not.toMatch(/other\.example|ABCD-EFGH|test-device-code/)
+  expect(calls.map(c => c.route)).toEqual(['POST /api/cli/login'])
+  expect(existsSync(config)).toBe(false)
+})
+
+it('distinguishes a browser-only gateway from a CLI version mismatch', async () => {
+  const { run, calls, config } = await fake(() => ({ status: 404, raw: '' }))
+  const result = await run(['login'], { OSPA_TOKEN: undefined })
+  expect(result).toMatchObject({ code: 1, stderr: expect.stringContaining('CLI 访问授权') })
+  expect(calls).toHaveLength(1)
+  expect(existsSync(config)).toBe(false)
+})
+
+it('does not keep an application identity in a personal device session', async () => {
+  const expiresAt = new Date(Date.now() + 60_000).toISOString()
+  const { run, origin, config } = await fake(({ route }) => route === 'POST /api/cli/login'
+    ? { data: { deviceCode: 'test-device-code', userCode: 'ABCD-EFGH', interval: 1,
+      verifyUrl: origin + '/?cli=ABCD-EFGH', expiresAt } }
+    : { data: { token, expiresAt, user: { ...me, app: 'read' } } })
+  const result = await run(['login'], { OSPA_TOKEN: undefined })
+  expect(result).toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining('个人飞书账号') })
+  expect(result.stderr).not.toContain(token)
+  expect(existsSync(config)).toBe(false)
 })
 
 it('polls for login without auth headers, protects config, honors overrides and revokes on logout', async () => {

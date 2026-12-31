@@ -59,7 +59,10 @@ const help = `用法  ospa <命令> [选项] [--json]
   import personal [--from-server URL] [--from 日期] [--to 日期] [--dry-run]
 日期使用上海时间 YYYY-MM-DD。重名时可用 UUID，项目的 --members 用英文逗号分隔姓名。
 修改或删除遇到冲突时，--force 可按最新版本重试一次。日程默认查找今天前 30 天至后 31 天。
-OSPA_SERVER 和 OSPA_TOKEN 可覆盖登录配置。个人版令牌用 OSPA_PERSONAL_TOKEN 或在终端隐藏输入。
+首次登录或迁移后，请将 URL 替换为管理员确认的团队版 HTTPS 地址，运行 ospa login --server URL。
+本人用飞书账号确认设备后，运行 ospa me --json 核对账号、组织、角色和日历状态。
+环境令牌 OSPA_TOKEN 需配套指定 OSPA_SERVER。换地址须重新登录，不沿用原地址的令牌。
+个人版令牌用 OSPA_PERSONAL_TOKEN 或在终端隐藏输入。
 运行 ospa <命令> --help 查看可用选项。示例
   ospa goal add "完成预算" --bucket this_month
   ospa task add "整理报价" --goal G-1 --due 2026-12-30 --assignee 张三`

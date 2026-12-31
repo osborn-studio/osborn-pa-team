@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:22 AS base
+FROM public.ecr.aws/docker/library/node:22@sha256:43ec2f95b8038531965a53e6f0ac513eaf732ca2e94684e3f68f8720884201a7 AS base
 WORKDIR /app
 # BuildKit also applies this mode to new parent directories, which node must traverse.
 COPY --chmod=0755 package.json package-lock.json ./
@@ -13,6 +13,7 @@ RUN npm ci --ignore-scripts
 COPY tsconfig.base.json ./
 COPY packages/ packages/
 COPY apps/ apps/
+ARG VITE_OSPA_CLI_ORIGIN
 RUN npm run build
 
 FROM base AS runtime

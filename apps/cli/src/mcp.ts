@@ -65,9 +65,11 @@ export async function mcp(protect: (secret: string) => void, jsonLine: (data: un
       const response = await fetch(new URL('/mcp', server), {
         method: 'POST', body: line, headers, signal, redirect: 'error',
       })
-      if (id === undefined || response.status === 401) {
+      if (id === undefined || [401, 403, 404].includes(response.status)) {
         await response.body?.cancel()
-        if (id !== undefined) fail(id, -32000, '登录已失效，请重新运行 ospa login')
+        if (id !== undefined) fail(id, -32000, response.status === 401
+          ? '登录已失效，请核对团队版地址后运行 ospa login --server URL'
+          : '此入口无法使用 MCP，请核对团队版地址及 MCP 访问授权。')
         return
       }
       for await (const reply of messages(response)) {

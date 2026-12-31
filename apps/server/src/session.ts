@@ -37,16 +37,26 @@ export async function currentUser({ db, now, config }: Deps, req: FastifyRequest
     WHERE u.active AND s.token_hash = $1 AND s.expires_at > $2 ${bearer ? 'AND s.revoked_at IS NULL' : 'AND u.app_access IS NULL'}`,
   [hash(token), now()])
   if (!user) return
+  // Gateway markers can only narrow a validated identity, never grant one.
+  const channel = req.headers['x-ospa-channel']
+  if (channel === 'personal' && (!bearer || user.app)) return
+  if (channel === 'crm' && (!bearer || user.app !== 'write' || user.id !== config.crmAppUserId)) return
   const org = config.orgs.get(user.org)
   if (org) return { ...user, org }
 }
 export type User = NonNullable<Awaited<ReturnType<typeof currentUser>>>
 
-export function createSession(db: Db, org: string, profile: Profile, now: Date) {
+export function createSession(db: Db, org: string, profile: Profile, now: Date, existingOnly = false) {
   return db.tx(async tx => {
     // Serialize the first two sign-ins so exactly one creates the initial manager.
     await tx.query('SELECT pg_advisory_xact_lock(728315, hashtext($1))', [org])
-    const { rows: [user] } = await tx.query<{ id: string }>(`
+    // At cutover an unknown identity must never create a member or bootstrap an owner.
+    // Match the original app-scoped identity. Do not rebind or erase an existing union ID.
+    const { rows: [user] } = await tx.query<{ id: string }>(existingOnly ? `
+      UPDATE users SET name = $4, avatar_url = $5, last_login_at = $6, last_active_at = $6
+      WHERE org = $1 AND open_id = $2 AND active AND app_access IS NULL
+        AND (union_id IS NULL OR $3::text IS NULL OR union_id = $3)
+      RETURNING id` : `
       INSERT INTO users (org, open_id, union_id, name, avatar_url, created_at, last_login_at, last_active_at, role)
       VALUES ($1, $2, $3, $4, $5, $6, $6, $6,
         CASE WHEN EXISTS (SELECT 1 FROM users WHERE org = $1 AND app_access IS NULL) THEN 'member' ELSE 'manager' END)
