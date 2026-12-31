@@ -1,0 +1,96 @@
+name: PA Feishu pilot image
+on:
+  push:
+    branches: [pilot/pa-feishu-1c-0616e2a2]
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+
+concurrency:
+  group: pa-feishu-1c-0616e2a2
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'osborn-studio/osborn-pa-team' && github.repository_id == '1508409404' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      SOURCE_SHA: 0616e2a26b6904d0eae71b12f87e437f34330b7b
+      IMAGE: ghcr.io/osborn-studio/osborn-pa-team
+      PYTHONDONTWRITEBYTECODE: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact release and source commits
+        run: |
+          git init -q
+          git fetch -q --no-tags https://github.com/osborn-studio/osborn-pa-team.git "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
+          git init -q "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch -q --no-tags --depth=1 "$PWD" "$SOURCE_SHA"
+          git -C "$RUNNER_TEMP/source" checkout -q --detach "$SOURCE_SHA"
+          git show -s --format='release %H tree %T'
+          git -C "$RUNNER_TEMP/source" show -s --format='source %H tree %T'
+          python3 -B deploy/daoplatform/test-pilot.py
+          python3 -B deploy/daoplatform/pilot_release.py stage "$RUNNER_TEMP/source" "$RUNNER_TEMP/context"
+          skopeo --version
+          docker buildx version
+      - name: Verify public repository, private package and both CI runs
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B deploy/daoplatform/pilot_release.py gate
+      - name: Build and inspect the isolated OCI image
+        env:
+          PILOT_TAG: ${{ steps.gate.outputs.tag }}
+        run: |
+          docker buildx create --name pa-pilot --driver docker-container --use
+          docker buildx build --builder pa-pilot --platform linux/amd64 --provenance=mode=min \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            --label "io.osborn.pa.source-tree=65ce3a28c09e94e901c2a5e72a39247801ae6fac" \
+            --label "io.osborn.pa.build-inputs=fac3b4f1ab55075da70ff2afeabcb8bb175a5268f726e7f8913ba43f3ee6b4a8" \
+            --label "io.osborn.pa.release=$GITHUB_SHA" \
+            --metadata-file "$RUNNER_TEMP/metadata.json" \
+            --output "type=oci,dest=$RUNNER_TEMP/image,tar=false" \
+            -f "$RUNNER_TEMP/context/deploy/Dockerfile" "$RUNNER_TEMP/context"
+          python3 -B deploy/daoplatform/pilot_oci.py local "$RUNNER_TEMP"
+          index=$(jq -er .index "$RUNNER_TEMP/checked.json")
+          skopeo inspect --raw "oci:$RUNNER_TEMP/image:pilot" > "$RUNNER_TEMP/preflight.json"
+          echo "${index#sha256:}  $RUNNER_TEMP/preflight.json" | sha256sum -c -
+      - name: Publish only the reviewed pilot tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PILOT_TAG: ${{ steps.gate.outputs.tag }}
+          RELEASE_CI: ${{ steps.gate.outputs.ci }}
+          CI_ATTEMPT: ${{ steps.gate.outputs.ci_attempt }}
+          RELEASE_TREE: ${{ steps.gate.outputs.tree }}
+        run: |
+          umask 077
+          python3 -B deploy/daoplatform/pilot_release.py recheck
+          auth="$RUNNER_TEMP/ghcr-$$.json"
+          trap 'rm -f -- "$auth"' EXIT
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          unset GH_TOKEN
+          skopeo list-tags --authfile "$auth" "docker://$IMAGE" | jq -e --arg tag "$PILOT_TAG" '.Tags | index($tag) == null'
+          index=$(jq -er .index "$RUNNER_TEMP/checked.json")
+          skopeo copy --authfile "$auth" --all --preserve-digests --digestfile "$RUNNER_TEMP/pushed.txt" \
+            "oci:$RUNNER_TEMP/image:pilot" "docker://$IMAGE:$PILOT_TAG"
+          skopeo inspect --authfile "$auth" --raw "docker://$IMAGE:$PILOT_TAG" > "$RUNNER_TEMP/tag.json"
+          echo "${index#sha256:}  $RUNNER_TEMP/tag.json" | sha256sum -c -
+          skopeo copy --authfile "$auth" --all --preserve-digests --retry-times 2 \
+            "docker://$IMAGE@$index" "oci:$RUNNER_TEMP/mirror:proof"
+      - name: Verify registry bytes by digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PILOT_TAG: ${{ steps.gate.outputs.tag }}
+          RELEASE_CI: ${{ steps.gate.outputs.ci }}
+          CI_ATTEMPT: ${{ steps.gate.outputs.ci_attempt }}
+          RELEASE_TREE: ${{ steps.gate.outputs.tree }}
+        run: python3 -B deploy/daoplatform/pilot_oci.py registry "$RUNNER_TEMP"

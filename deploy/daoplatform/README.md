@@ -1,19 +1,19 @@
 # PA Team in Feishu on Tencent Cloud
 
-**Local review only. Keep DM running.** Release requires real Feishu desktop and mobile acceptance without a Tailscale connection. Keep the same Feishu app, member identities, permissions, task behavior, calendar, and CRM integration. The older independent-login proposal in ORCA #402 does not apply to this release.
+**Pilot image only. Keep DM running.** Release requires real Feishu desktop and mobile acceptance without a Tailscale connection. Keep the same Feishu app, member identities, permissions, task behavior, calendar, and CRM integration. The older independent-login proposal in ORCA #402 does not apply to this release.
 
 ## Release identity
 
 | Component | Reviewed value |
 | --- | --- |
-| Private GitHub source | [osborn-studio/osborn-pa-team](https://github.com/osborn-studio/osborn-pa-team) |
+| Public GitHub source | [osborn-studio/osborn-pa-team](https://github.com/osborn-studio/osborn-pa-team) |
 | Running source baseline | [04a69a88c4240ec3bfefdaaa418a89bce2deed15](https://github.com/osborn-studio/osborn-pa-team/commit/04a69a88c4240ec3bfefdaaa418a89bce2deed15) |
 | Source tree | `37662ffda9786c5b312494fad2ad0e95ba3e07f1` |
 | Baseline evidence | [CI](https://github.com/osborn-studio/osborn-pa-team/actions/runs/52137859278) and [image](https://github.com/osborn-studio/osborn-pa-team/actions/runs/52137859280) |
 | CRM integration baseline | Private `osborn-studio/os-crm-next`, `gilosbornhello/feishu-admin`, `416566b25cdf8a3e3a6f2d3e5cc83509464bc9fa` |
 | Intended host | Tencent Cloud Lighthouse, Daoplatform, Singapore zone 4. Reconfirm account, instance, running workloads and capacity immediately before any change. |
 
-The candidate incorporates the server changes and tests of local commits `59739e1` and `0209167` alongside the historical calendar marker change. Both original commits and their checkout are preserved. This checkout contains staged, unstaged and new files. Its index alone is incomplete. None of these changes belongs to the baseline image. The credential-free [client checklist](../../docs/plans/2026-12-30-feishu-acceptance.md) and [Agent access matrix](agent-access.md) have separate pending gates.
+The candidate incorporates the server changes and tests of local commits `59739e1` and `0209167` alongside the historical calendar marker change. Both original commits and their checkout are preserved. The original working copy included staged, unstaged and new files. The pilot uses the audited 1B commit. None of these changes belongs to the baseline image. The credential-free [client checklist](../../docs/plans/2026-12-30-feishu-acceptance.md) and [Agent access matrix](agent-access.md) have separate pending gates.
 
 ## Checks available now
 
@@ -29,12 +29,25 @@ node deploy/daoplatform/test-pa-compare.mjs
 
 The source review fingerprints allowlisted working files without changing Git. Use `--require-clean --expect <reviewed-source-sha256>` in a clean release checkout. The route check requires Docker Compose with `config --no-env-resolution`, Caddy and Node 22. It renders synthetic values, tests the startup predicate, and exercises the adapted [Caddy routes](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) on local Unix sockets. TLS, DNS and real application calls are excluded. The comparison unit test uses the installed PGlite dependency. The combined review uses ssd-run, an empty test home, PostgreSQL 17 Unix sockets, the existing dependencies and Node 22. It runs native restore and reverse restore, compares build inputs before and after, and fails if any workspace suite is missing or skipped. It performs no publication.
 
-With existing GitHub read access, `python3 -B deploy/daoplatform/verify-github.py` checks the pinned private source, both workflows and the published index digest. It stops on drift or expired evidence. For a new reviewed release use `--candidate SHA TREE sha256:INDEX CI_RUN IMAGE_RUN IMAGE_JOB` with all six values supplied independently, including the new digest. A baseline check cannot attest to the candidate. Separately validate registry visibility and read access from the actual target.
+With existing GitHub read access, `python3 -B deploy/daoplatform/verify-github.py` checks the pinned public main baseline, both workflows and the published index digest. It stops on drift or expired evidence. For a new reviewed release use `--candidate SHA TREE sha256:INDEX CI_RUN IMAGE_RUN IMAGE_JOB` with all six values supplied independently, including the new digest. A baseline check cannot attest to the candidate. Separately validate registry visibility and read access from the actual target.
+
+## Isolated 1C image
+
+The release branch `pilot/pa-feishu-1c-0616e2a2` contains only the workflow, its checks and these notes. It builds commit `0616e2a26b6904d0eae71b12f87e437f34330b7b` (tree `65ce3a28c09e94e901c2a5e72a39247801ae6fac`). The release branch and the input commit must each have a successful CI run. No new main commit or default image tag is needed.
+
+The runner verifies the linked private GHCR package and checks that the unique pilot tag is absent. It checks the OCI archive before copying the exact bytes, then reads back the index, linux/amd64 manifest, configuration and layers from GHCR. Verify the recorded identities independently with the release commit, its tree, its CI run, image run, image job and all three prefixed digests in that order.
+
+```sh
+python3 -B deploy/daoplatform/test-pilot.py
+python3 -B deploy/daoplatform/verify-github.py --pilot RELEASE_SHA RELEASE_TREE RELEASE_CI IMAGE_RUN IMAGE_JOB sha256:INDEX sha256:MANIFEST sha256:CONFIG
+```
+
+The release evidence check uses the GitHub job log. A separate decision is required for a target pull. A successful image check provides no authority to deploy, switch traffic or start a consumer. If a copy result is uncertain, check the existing tag before any retry. Never repoint it or overwrite the baseline.
 
 ## Direct delivery after review
 
 1. Approve a precise candidate diff. Exclude local work, ignored directories, archives, runtime settings, private addresses and production records. Keep the CLI free of an embedded production hostname. Check the protected deployment diff separately from the app input fingerprint. Never upload a checkout directory. Verify repository collaborators, package audience, build inputs and workflow effects. A push triggers CI. A push to main also publishes the image independently of CI.
-2. After authorization, publish only reviewed source through the private GitHub repository. Read back the full commit and tree. Review the independent CI and image results for that same commit. Pin the Linux amd64 image by its GitHub registry index digest and record the platform manifest. Repeat source, CI and digest checks with the new identifiers. Retain the previous approved tuple for rollback. No DM build, cached DM image or DM release relay.
+2. After authorization, publish only reviewed source through the reviewed GitHub release workflow. Read back the full commit and tree. Review the independent CI and image results for that same commit. Pin the Linux amd64 image by its GitHub registry index digest and record the platform manifest. Repeat source, CI and digest checks with the new identifiers. Retain the previous approved tuple for rollback. No DM build, cached DM image or DM release relay.
 3. Verify an already authorized, package-scoped read path from Daoplatform. If missing, stop for an explicit grant with owner, audience, minimum scope, duration and revocation procedure. Keep build credentials out of the application. Never change package visibility to solve a pull failure.
 4. Before activation verify the app digest, PG 17.12 and Caddy digests, CPU, free memory, space for two restores plus rollback, filesystem ownership and existing services. The three digest inputs take 64 hexadecimal characters without a prefix. The external volume must hold a verified, isolated restored PG 17 cluster. The Compose template neither builds nor pulls images. The restore-only profile starts the isolated database. Run the one-shot verify service separately before single-writer and integration profiles. No profile or container health status grants permission to start.
 5. Rehearse with synthetic data and an isolated test tenant first. Normal installations migrate on startup. In restored mode the application verifies an exact migration set before goal rollover, Feishu WebSocket connections and polling. Running the server can therefore change data even behind a closed edge. Never start it with live grants against a rehearsal copy. Verify exit and drain behavior before adopting a restart policy. Automatic restarts are deliberately disabled for the migration window.
