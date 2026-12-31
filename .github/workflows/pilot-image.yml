@@ -51,7 +51,7 @@ jobs:
           PILOT_TAG: ${{ steps.gate.outputs.tag }}
         run: |
           docker buildx create --name pa-pilot --driver docker-container --use
-          docker buildx build --builder pa-pilot --platform linux/amd64 --provenance=mode=min \
+          docker buildx build --builder pa-pilot --platform linux/amd64 --provenance=mode=min --tag "$IMAGE:$PILOT_TAG" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --label "io.osborn.pa.source-tree=65ce3a28c09e94e901c2a5e72a39247801ae6fac" \
@@ -64,6 +64,9 @@ jobs:
           index=$(jq -er .index "$RUNNER_TEMP/checked.json")
           skopeo inspect --raw "oci:$RUNNER_TEMP/image:pilot" > "$RUNNER_TEMP/preflight.json"
           echo "${index#sha256:}  $RUNNER_TEMP/preflight.json" | sha256sum -c -
+          config=$(jq -er .config "$RUNNER_TEMP/checked.json")
+          skopeo --override-os linux --override-arch amd64 inspect --raw --config "oci:$RUNNER_TEMP/image:pilot" > "$RUNNER_TEMP/config.json"
+          echo "${config#sha256:}  $RUNNER_TEMP/config.json" | sha256sum -c -
       - name: Publish only the reviewed pilot tag
         env:
           GH_TOKEN: ${{ github.token }}

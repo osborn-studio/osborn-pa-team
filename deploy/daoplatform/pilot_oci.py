@@ -164,7 +164,10 @@ def main():
     if mode == "local":
         meta = json.loads((root / "metadata.json").read_bytes())
         result = inspect(root / "image", meta["containerimage.digest"], release, True)
-        require(result["config"] == meta["containerimage.config.digest"], "BuildKit config mismatch")
+        # The multi-descriptor exporter may report only the index. The job also
+        # verifies the actual config bytes using an independent OCI reader.
+        if "containerimage.config.digest" in meta:
+            require(result["config"] == meta["containerimage.config.digest"], "BuildKit config mismatch")
         receipt.write_text(json.dumps(result))
         print("PASS pre-push OCI", result["index"], result["manifest"], result["config"])
     elif mode == "registry":
