@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { ApiError, CliLoginInfo, CliLoginResponse, CliTokenList, CliTokenResponse, Me } from '@ospa/contract'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { setCompany } from '../src/api.js'
+import { buildApp } from '../src/app.js'
+import { loadConfig } from '../src/config.js'
 import { createSession } from '../src/session.js'
-import { advance, app, db, lines, now, origin, session, sha, signIn } from './harness.js'
+import { env } from './fixtures.js'
+import { advance, api, app, config, db, lines, now, origin, session, sha, signIn } from './harness.js'
 
 const name = '办公电脑'
 const login = '/api/cli/login'
@@ -147,6 +150,33 @@ it('caps pending logins at twenty per IP even when two requests race for the las
   advance(tenMinutes)
   expect((await start()).statusCode).toBe(200)
 })
+
+function forwardedLogin(remoteAddress: string, TRUSTED_PROXY?: string) {
+  const server = buildApp({
+    config: { ...loadConfig({ ...env, TRUSTED_PROXY }), webDist: config.webDist }, db, now, fetch: api.fetch,
+  })
+  onTestFinished(() => server.close())
+  return (forwarded: string) => server.inject({
+    method: 'POST', url: login, remoteAddress, headers: { 'x-forwarded-for': forwarded }, payload: { name },
+  })
+}
+
+it('allows twenty pending logins per visitor behind a trusted gateway and stops at the first untrusted hop', async () => {
+  const login = forwardedLogin('172.18.0.2', '172.18.0.0/16')
+  for (const visitor of ['192.0.2.1', '2001:db8::2']) {
+    for (let i = 0; i < 20; i++) expect((await login(visitor)).statusCode).toBe(200)
+    expect((await login(visitor)).statusCode).toBe(429)
+    expect((await login('198.51.100.1, ' + visitor)).statusCode).toBe(429)
+  }
+})
+
+it.each([undefined, 'fd00::2'])('ignores forwarded addresses from an untrusted peer with TRUSTED_PROXY=%s',
+  async trustedProxy => {
+    const login = forwardedLogin('fd00::1', trustedProxy)
+    for (let i = 0; i < 20; i++) expect((await login('192.0.2.1')).statusCode).toBe(200)
+    expect((await login('192.0.2.2')).statusCode).toBe(429)
+    expect((await db.query('SELECT DISTINCT ip FROM cli_logins')).rows).toEqual([{ ip: 'fd00::1' }])
+  })
 
 it('counts wrong codes across lookups and decisions per user for ten minutes', async () => {
   const cookies = await signIn()

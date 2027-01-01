@@ -1,6 +1,6 @@
 # 接入 Osborn PA
 
-服务地址是 <{{PUBLIC_ORIGIN}}>。调用方须加入公司的 Tailscale 网络，公网主机无法直连。接口和参数见 `GET /api/openapi.json`。
+服务地址是 <{{PUBLIC_ORIGIN}}>。公网可以直接访问，只支持 HTTPS。接口和参数见 `GET /api/openapi.json`。
 
 ## 验证密钥
 
@@ -29,6 +29,6 @@ curl -sS -H "Authorization: Bearer $OSPA_TOKEN" \
 
 ## MCP
 
-在支持远程 MCP 的工具里配置 `{{PUBLIC_ORIGIN}}/mcp`，选择 Streamable HTTP，使用相同的 Bearer 密钥。先调用 `ospa_me` 检查身份。工具列表查询默认每页 50 条，搜索最多 20 条。使用 2025-03-26 版协议时，每批最多 20 条请求，超出上限整批不执行。
+在支持远程 MCP 的工具里配置 `{{PUBLIC_ORIGIN}}/mcp`，选择 Streamable HTTP，使用相同的 Bearer 密钥。先调用 `ospa_me` 检查身份。新建类工具可传 `requestId`（UUID），超时后 7 天内用同一个值重试不会重复新建。工具列表查询默认每页 50 条，搜索最多 20 条。使用 2025-03-26 版协议时，每批最多 20 条请求，超出上限整批不执行。
 
 个人使用本地工具时，运行 `ospa login` 和 `ospa mcp config` 获取配置。

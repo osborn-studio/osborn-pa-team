@@ -16,8 +16,8 @@ export async function removeImported({ tx, user, now }: Context, keep: string[] 
 export function connectionRoutes(route: Register) {
   route('POST /api/calendar/sync', async ({ tx, user, now }) => {
     const result = await tx.query(`UPDATE calendar_connections SET next_run_at = $2, requested_at = $2
-      WHERE user_id = $1 RETURNING user_id`, [user.id, now])
-    if (!result.rows.length) throw new ApiFailure('forbidden', '请先连接飞书日历。')
+      WHERE user_id = $1 AND status = 'ok' RETURNING user_id`, [user.id, now])
+    if (!result.rows.length) throw new ApiFailure('forbidden', '请先连接飞书日历或重新授权。')
     await tx.query(`UPDATE blocks SET sync = 'pending'
       WHERE owner_id = $1 AND source = 'app' AND sync = 'failed'`, [user.id])
     return undefined

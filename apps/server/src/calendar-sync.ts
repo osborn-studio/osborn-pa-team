@@ -41,6 +41,7 @@ async function round(deps: Deps, userId: string) {
   const { db, config, fetch, log, now } = deps
   let org: string | undefined
   let calendarId: string | null = null
+  let sealedToken: Uint8Array | null = null
   let stage: Stage = 'token'
   let counts: Awaited<ReturnType<typeof reconcile>>['counts'] | undefined
 
@@ -67,10 +68,15 @@ async function round(deps: Deps, userId: string) {
   }
 
   try {
-    const { token, connection } = await locked(async ({ tx }, connection) => {
-      await tx.query('UPDATE calendar_connections SET requested_at = NULL WHERE user_id = $1', [userId])
-      return { token: await accessToken({ ...deps, db: tx }, userId), connection }
+    const { token, connection, grant } = await locked(async ({ tx }, connection) => {
+      const token = await accessToken({ ...deps, db: tx }, userId)
+      // Capture this grant after any refresh so a late failure cannot penalize renewed consent.
+      const { rows: [grant] } = await tx.query<{ access_token_enc: Uint8Array }>(`
+        UPDATE calendar_connections c SET requested_at = NULL FROM feishu_tokens t
+        WHERE c.user_id = $1 AND t.user_id = c.user_id RETURNING t.access_token_enc`, [userId])
+      return { token, connection, grant }
     })
+    sealedToken = grant!.access_token_enc
     calendarId = connection.calendar_id
     if (!calendarId || !connection.subscribed_at || +now() - +connection.subscribed_at >= 86400_000) {
       stage = 'primary'
@@ -92,7 +98,7 @@ async function round(deps: Deps, userId: string) {
     const window = await readWindow(api, now())
     stage = 'get'
     const snapshot = await locked(ctx => stored(ctx, window))
-    await verify(api, window, snapshot, config.publicOrigin)
+    await verify(api, window, snapshot)
     stage = 'apply'
     const result = await locked((ctx, c) => reconcile(ctx, window, c.can_write))
     counts = result.counts
@@ -123,12 +129,15 @@ async function round(deps: Deps, userId: string) {
     if (error instanceof Stopped) return
     failure(error)
     const e = error instanceof FeishuError ? error : undefined
-    const stop = error instanceof MissingGrant || (stage === 'token' && expired.has(e?.code ?? 0))
+    const stop = error instanceof MissingGrant || e?.code === 99991679 ||
+      (stage === 'token' && expired.has(e?.code ?? 0))
     try {
       await locked(({ tx, now }, c) => {
         const wait = Math.max(retry[c.failures] ?? 600, e?.retryAfter ?? 0)
         return tx.query(`UPDATE calendar_connections SET status = $2, failures = failures + 1, last_error = $3,
-          next_run_at = $4 WHERE user_id = $1`, [userId, stop ? 'expired' : 'ok', stage, new Date(+now + wait * 1000)])
+          next_run_at = $4 WHERE user_id = $1 AND ($5::bytea IS NULL OR
+            EXISTS (SELECT FROM feishu_tokens WHERE user_id = $1 AND access_token_enc = $5))`,
+        [userId, stop ? 'expired' : 'ok', stage, new Date(+now + wait * 1000), sealedToken])
       })
     } catch (cause) {
       if (!(cause instanceof Stopped)) throw cause

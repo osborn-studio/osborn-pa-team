@@ -110,7 +110,8 @@ function Disconnect({ close }: { close: () => void }) {
 function CalendarSettings() {
   const { calendar } = useMe()
   const { status, lastSyncAt, failing } = calendar
-  const active = status === 'read' || status === 'write'
+  const writable = status === 'write'
+  const active = status === 'read' || writable
   const tag = { off: '', read: '只读', write: '双向同步', expired: '授权已失效' }[status]
   const { busy, save, feedback } = useWrite()
   const [connecting, setConnecting] = useState(false)
@@ -133,19 +134,17 @@ function CalendarSettings() {
     {status === 'read' && <p>飞书日程已显示在日历里。重新授权后可双向同步，你排的时间也会写进飞书。</p>}
     {status === 'expired' && <p>请重新授权，同步会从上次的位置继续。</p>}
     {active && <p>{lastSyncAt ? '上次同步 ' + shanghai(lastSyncAt).replace('T', ' ') : '正在进行第一次同步'}</p>}
-    {active && failing && <p className="late">上次同步没有成功，系统会自动重试。</p>}
+    {active && failing && <p className="late">上次同步没有成功，系统会自动重试。如果一直不成功，请重新授权。</p>}
     <p className="meta">同事只看到你忙碌的时间。负责人能看到飞书日程的标题，飞书里设为私密的除外。标为空闲或已拒绝的日程不会显示。</p>
     <div className="actions">
-      {status === 'write' ? <button className="btn primary" disabled={busy} onClick={() =>
-        save('POST /api/calendar/sync', {}, '已开始同步', () => {
-          setRequested(calendar)
-          refreshMe()
-        })}>{busy ? '同步中…' : '立即同步'}</button>
-        : <button className="btn primary" disabled={connecting} onClick={() => {
-          setConnecting(true)
-          sessionStorage.setItem('ospa.calendar', 'pending')
-          location.assign('/auth/feishu/calendar')
-        }}>{connecting ? '连接中…' : status === 'off' ? '连接日历' : '重新授权'}</button>}
+      {writable && <button className="btn primary" disabled={busy || connecting} onClick={() =>
+        save('POST /api/calendar/sync', {}, '已开始同步', () => setRequested(calendar)).finally(refreshMe)
+      }>{busy ? '同步中…' : '立即同步'}</button>}
+      {(!writable || failing) && <button className={writable ? 'btn' : 'btn primary'} disabled={busy || connecting} onClick={() => {
+        setConnecting(true)
+        sessionStorage.setItem('ospa.calendar', 'pending')
+        location.assign('/auth/feishu/calendar')
+      }}>{connecting ? '连接中…' : status === 'off' ? '连接日历' : '重新授权'}</button>}
       {status !== 'off' && <button className="btn" disabled={busy || connecting} onClick={() => setConfirming(true)}>断开连接</button>}
     </div>
     {feedback}

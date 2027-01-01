@@ -22,6 +22,8 @@ it('runs the standalone bundle without node_modules and emits just one JSON resp
   expect(help.stdout.toString()).toContain('用法')
   expect(help.stdout.toString()).toMatch(/\bme\b/)
   expect(help.stdout.toString()).toMatch(/\bsync\b.*飞书日历/)
+  expect(help.stdout.toString()).toContain('新增类命令可加 --request-id UUID，超时后用同一个 UUID 重跑，不会重复创建。')
+  expect(help.stdout.toString().match(/--request-id/g)).toHaveLength(1)
   const result = await run(['--json', 'whoami'])
   expect(result.code, result.stderr).toBe(0)
   expect(JSON.parse(result.stdout)).toEqual(me)
@@ -125,7 +127,10 @@ it('polls for login without auth headers, protects config, honors overrides and 
   const stored = { OSPA_SERVER: undefined, OSPA_TOKEN: undefined }
   const login = await run(['login', '--server', origin, '--json'], { OSPA_SERVER: 'http://other.test' })
   expect(login.code, login.stderr).toBe(0)
-  expect(login.stderr).toContain(origin + '/?cli=ABCD-EFGH')
+  expect(login.stderr).toBe(`请在浏览器打开下面的网址：
+${origin}/?cli=ABCD-EFGH
+核对验证码 ABCD-EFGH，确认是你本人发起后允许登录。
+`)
   expect(JSON.parse(login.stdout)).toEqual(me)
   expect(login.stdout + login.stderr).not.toContain(token)
   expect(login.stdout + login.stderr).not.toContain('device-secret')
@@ -144,6 +149,63 @@ it('polls for login without auth headers, protects config, honors overrides and 
   expect(await run(['logout', '--json'], stored)).toMatchObject({ code: 0, stdout: 'null\n' })
   expect(calls.at(-1)?.route).toBe('POST /api/cli/logout')
   expect(existsSync(config)).toBe(false)
+})
+
+const requestId = 'd5a07271-7bc3-4b22-8851-27ed07b8b010'
+
+it('keeps --request-id across reruns without using it for the owner lookup', async () => {
+  const { run, calls } = await fake(({ route }) => route === 'GET /api/members'
+    ? { data: { items: [member], nextCursor: null } } : { data: goal })
+  for (let i = 0; i < 2; i++) {
+    const result = await run(['goal', 'add', goal.title, '--owner', person.name, '--request-id', requestId])
+    expect(result.code, result.stderr).toBe(0)
+    expect(calls.at(-1)?.body).toEqual({ title: goal.title, ownerId: person.id })
+  }
+  expect(calls.map(c => c.headers['idempotency-key'])).toEqual([undefined, requestId, undefined, requestId])
+})
+
+it.each([
+  ['goal add', ['预算'], 'goals'],
+  ['task add', ['报价'], 'tasks'],
+  ['project add', ['交付'], 'projects'],
+  ['review add', ['P-1', '--conclusion', '继续'], 'projects/P-1/reviews'],
+  ['okr add', ['交付', '--period', '2027Q1'], 'objectives'],
+  ['kr add', ['O-1', '验收', '--metric', 'done'], 'objectives/O-1/key-results'],
+  ['kr update', ['K-1', '--value', '1'], 'key-results/K-1/checkins'],
+  ['schedule', ['T-1', '--start', '2027-01-02 14:00', '--minutes', '30'], 'blocks'],
+] as const)('sends --request-id only in the POST header for %s', async (command, args, path) => {
+  const { run, calls } = await fake(() => ({
+    status: 422, data: { error: { code: 'key_reused', message: '请求编号已用于其他内容' } },
+  }))
+  const result = await run([...command.split(' '), ...args, '--request-id', requestId])
+  expect(calls).toHaveLength(1)
+  expect(calls[0]!.route).toBe('POST /api/' + path)
+  expect(calls[0]!.headers['idempotency-key']).toBe(requestId)
+  expect(JSON.stringify(calls[0]!.body)).not.toContain(requestId)
+  expect(result).toMatchObject({ code: 1, stderr: '请求编号已用于其他内容\n' })
+})
+
+it('rejects --request-id on other commands before making any requests', async () => {
+  const { run, calls, origin } = await fake()
+  for (const args of [
+    ['goal', 'edit', 'G-1', '--bucket', 'today'], ['task', 'done', 'T-1'], ['goal', 'rm', 'G-1'],
+    ['sync'], ['import', 'personal', '--from-server', origin], ['login'], ['task', 'list'],
+  ]) {
+    const result = await run([...args, '--request-id', requestId])
+    expect(result.code, result.stderr).toBe(2)
+    expect(result.stderr).toContain('不支持 --request-id')
+  }
+  expect(calls).toHaveLength(0)
+})
+
+it('rejects a malformed --request-id before looking up members', async () => {
+  const { run, calls } = await fake()
+  for (const value of ['not-a-uuid', '']) {
+    const result = await run(['task', 'add', '报价', '--assignee', person.name, '--request-id', value])
+    expect(result.code, result.stderr).toBe(2)
+    expect(result.stderr).toContain('UUID')
+  }
+  expect(calls).toHaveLength(0)
 })
 
 it('retries a disconnect and a 5xx with the original key and body, stopping at three attempts', async () => {

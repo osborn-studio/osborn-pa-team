@@ -13,7 +13,7 @@ const status = {
 }
 const messages = {
   invalid: '请求参数有误。', unauthorized: '请重新登录。', forbidden: '没有操作权限。', not_found: '找不到该记录。',
-  conflict: '记录已更新，请核对后重试。', key_reused: '请求标识已用于其他操作。', expired: '请求已过期。',
+  conflict: '记录已更新，请核对后重试。', key_reused: '请求标识已用于其他操作，请换一个新的 UUID。', expired: '请求已过期。',
   rate_limited: '操作过于频繁，请稍后再试。', internal: '服务暂时不可用，请稍后再试。',
 }
 

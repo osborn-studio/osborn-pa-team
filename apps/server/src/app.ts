@@ -59,7 +59,7 @@ function acceptsGzip(header = '') {
 
 export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
   const deps = { ...input, limit: appLimiter(), log: input.log ?? log }
-  const app = Fastify({ logger: false, exposeHeadRoutes: false })
+  const app = Fastify({ logger: false, exposeHeadRoutes: false, trustProxy: deps.config.trustedProxy })
   app.register(cookie)
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Content-Security-Policy', csp)

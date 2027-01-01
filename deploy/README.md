@@ -54,6 +54,8 @@ docker compose --env-file ./compose.env ps
 docker compose --env-file ./compose.env exec tailscale tailscale serve status
 ```
 
+应用前面换成自己管理的反向代理时，把 `TRUSTED_PROXY` 设为代理的 IP 或所在网段。应用只采信它写入的 X-Forwarded-For，用来分别计算每个访客的命令行登录次数。代理必须覆盖访客自带的这个请求头。不设置时，所有人共用一份次数。
+
 确认应用和数据库均为 healthy，转发目标为 http://app:3000。加密备份 app.env 和 db.env，保留原有 TOKEN_KEY。
 
 **每家公司第一个登录的人会成为负责人，请务必让公司所有者先登录。** 在已共享的设备上连接 Tailscale，从飞书打开入口，核对姓名、公司和日历推送。确认未共享账号无法访问，共享账号也不能访问服务器其他端口。

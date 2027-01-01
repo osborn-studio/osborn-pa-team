@@ -1,7 +1,7 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { database } from './database.js'
-import { api, app, config, db, now, advance, origin, session, signIn } from './harness.js'
+import { api, app, approve, config, db, now, advance, login, origin, session, signIn } from './harness.js'
 
 it('serves health and the SPA with security headers, excluding API and auth paths', async () => {
   const response = await app.inject('/healthz')
@@ -93,6 +93,39 @@ it('blocks missing or foreign origins and invalidates the session on logout', as
   expect(logout.statusCode).toBe(204)
   expect(logout.cookies).toContainEqual(expect.objectContaining({ name: session, value: '', maxAge: 0 }))
   expect((await app.inject({ url: '/api/me', cookies })).statusCode).toBe(401)
+})
+
+it('keeps sign-in URLs, secure cookies and Origin checks independent of forwarded host and protocol', async () => {
+  const remoteAddress = 'fd00::1'
+  const server = buildApp({ config: { ...config, trustedProxy: remoteAddress }, db, now, fetch: api.fetch, log: () => {} })
+  onTestFinished(() => server.close())
+  const headers = {
+    'x-forwarded-host': 'other.example.org', 'x-forwarded-proto': 'http', 'x-forwarded-for': '192.0.2.1',
+  }
+  const cli = await server.inject({
+    remoteAddress, headers, method: 'POST', url: '/api/cli/login', payload: { name: '电脑' },
+  })
+  const { verifyUrl, userCode } = cli.json()
+  expect(verifyUrl).toBe(origin + '/?cli=' + userCode)
+  expect((await db.query('SELECT ip FROM cli_logins')).rows).toEqual([{ ip: '192.0.2.1' }])
+
+  const start = await server.inject({ remoteAddress, headers, url: '/auth/feishu/start' })
+  const params = new URL(start.headers.location!).searchParams
+  expect(params.get('redirect_uri')).toBe(origin + '/auth/feishu/callback')
+  const state = params.get('state')!
+  expect(start.cookies).toContainEqual(expect.objectContaining({ name: login, secure: true, value: state }))
+  approve()
+  const result = await server.inject({ remoteAddress, headers, cookies: { [login]: state },
+    url: '/auth/feishu/callback?state=' + state + '&code=grant' })
+  expect(result.headers.location).toBe('/')
+  expect(await api.requests[0]?.json()).toMatchObject({ redirect_uri: origin + '/auth/feishu/callback' })
+  const cookie = result.cookies.find(c => c.name === session)!
+  expect(cookie.secure).toBe(true)
+  expect(cookie).not.toHaveProperty('domain')
+  const logout = (origin: string) => server.inject({ remoteAddress, headers: { ...headers, origin },
+    method: 'POST', url: '/auth/logout', cookies: { [session]: cookie.value } })
+  expect((await logout('http://other.example.org')).statusCode).toBe(403)
+  expect((await logout(origin)).statusCode).toBe(204)
 })
 
 it('returns 503 if the database is unavailable', async () => {

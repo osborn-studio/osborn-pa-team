@@ -8,7 +8,7 @@ import { CliError, serverUrl, usage } from './common.js'
 
 const dir = join(homedir(), '.config', 'ospa')
 const file = join(dir, 'config.json')
-const defaultServer = 'https://osborn-pa.tailb3422a.ts.net'
+const defaultServer = 'https://team.osbornstudio.ai'
 const outdated = 'ospa 版本过旧，请重新运行安装命令更新'
 
 function config(): { server?: string, token?: string } {
@@ -16,7 +16,10 @@ function config(): { server?: string, token?: string } {
     const data = JSON.parse(readFileSync(file, 'utf8'))
     if (typeof data === 'object' && data && !Array.isArray(data) &&
         (data.server === undefined || typeof data.server === 'string') &&
-        (data.token === undefined || typeof data.token === 'string')) return data
+        (data.token === undefined || typeof data.token === 'string')) {
+      if (data.server === 'https://osborn-pa.tailb3422a.ts.net') data.server = defaultServer
+      return data
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
   }
@@ -25,7 +28,8 @@ function config(): { server?: string, token?: string } {
 
 export function hasLogin() {
   try {
-    return !!(process.env.OSPA_TOKEN || config().token)
+    new Client().requireLogin()
+    return true
   } catch {
     return false
   }
@@ -68,20 +72,25 @@ type Result<R extends Route> = Endpoints[R]['response'] | (R extends 'POST /api/
 
 export class Client {
   private stored = config()
-  private token = process.env.OSPA_TOKEN || this.stored.token
+  private storedServer = this.stored.server || defaultServer
+  private envToken = process.env.OSPA_TOKEN
   private server: string
 
   constructor(server?: string, protect?: (secret: string) => void) {
     if (this.stored.token) protect?.(this.stored.token)
-    this.server = serverUrl(server ?? (process.env.OSPA_SERVER || this.stored.server || defaultServer))
+    this.server = serverUrl(server ?? (process.env.OSPA_SERVER || this.storedServer))
   }
 
   requireLogin() {
-    if (!this.token) throw new CliError('尚未登录，请先运行 ospa login', 4)
-    return { server: this.server, token: this.token }
+    const token = this.envToken || this.stored.token
+    if (!token) throw new CliError('尚未登录，请先运行 ospa login', 4)
+    if (!this.envToken && this.server !== serverUrl(this.storedServer)) {
+      throw new CliError('登录信息属于另一台服务器。请运行 ospa login 重新登录，或同时设置 OSPA_TOKEN。', 4)
+    }
+    return { server: this.server, token }
   }
 
-  async call<R extends Route>(route: R, data: unknown = {}, id?: string): Promise<Result<R>> {
+  async call<R extends Route>(route: R, data: unknown = {}, id?: string, requestId?: string): Promise<Result<R>> {
     const schema = endpoints[route]
     const [method, path] = route.split(' ')
     if (path!.includes(':id') && !Id.safeParse(id).success) usage('请提供正确的编号或 UUID')
@@ -103,9 +112,8 @@ export class Client {
     }
     const anonymous = route === 'POST /api/cli/login' || route === 'POST /api/cli/token'
     if (!anonymous) {
-      this.requireLogin()
-      headers.Authorization = 'Bearer ' + this.token
-      if (method !== 'GET') headers['Idempotency-Key'] = randomUUID()
+      headers.Authorization = 'Bearer ' + this.requireLogin().token
+      if (method !== 'GET') headers['Idempotency-Key'] = requestId ?? randomUUID()
     }
 
     // Device codes are single-use and login requests cannot be deduplicated.
@@ -131,7 +139,9 @@ export class Client {
 
   async login(log: (message: string) => void) {
     const auth = await this.call('POST /api/cli/login', { name: hostname() })
-    log(`请在浏览器打开 ${auth.verifyUrl}，核对验证码 ${auth.userCode} 并确认登录。`)
+    log('请在浏览器打开下面的网址：')
+    log(auth.verifyUrl)
+    log(`核对验证码 ${auth.userCode}，确认是你本人发起后允许登录。`)
     const expires = Date.parse(auth.expiresAt)
     while (Date.now() < expires) {
       const result = await this.call('POST /api/cli/token', { deviceCode: auth.deviceCode })
@@ -146,6 +156,6 @@ export class Client {
 
   async logout() {
     await this.call('POST /api/cli/logout')
-    if (this.token === this.stored.token) rmSync(file, { force: true })
+    if (!this.envToken) rmSync(file, { force: true })
   }
 }

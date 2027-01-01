@@ -141,7 +141,57 @@ it.each([190001, 191001, 195001, 99991663])('keeps a failed write pending for a 
   fake.fail('create', 400, code)
   await round()
   expect(await list()).toMatchObject([{ sync: 'pending' }])
-  expect(await me()).toMatchObject({ failing: true })
+  expect(await me()).toMatchObject({ status: 'write', failing: true })
+})
+
+it.each(['refresh', 'primary', 'view'] as const)('stops on missing calendar permission during %s', async action => {
+  const { fake, round, me } = await setup(false)
+  if (action === 'refresh') advance(7000_000)
+  fake.fail(action, 400, 99991679)
+  await round()
+  expect(await me()).toMatchObject({ status: 'expired', failing: true })
+  const calls = fake.calls.length
+  await round()
+  expect(fake.calls).toHaveLength(calls)
+})
+
+it.each(['create', 'patch', 'get', 'remove'] as const)('resumes after missing permission during %s', async action => {
+  const { fake, create, edit, round, connect, connection, list } = await setup()
+  const block = await create()
+  if (action !== 'create') {
+    await round()
+    await edit(block, action === 'patch' ? { title: '修改' } : { status: 'cancelled' })
+  }
+  const tokens = await sql('SELECT * FROM feishu_tokens')
+  const links = await sql('SELECT * FROM block_events')
+  fake.fail(action, 400, 99991679)
+  await round()
+  expect(await connection()).toMatchObject({ status: 'expired', last_error: action })
+  expect(await sql('SELECT * FROM feishu_tokens')).toEqual(tokens)
+  expect(await list()).toMatchObject([{ id: block.id, sync: 'pending' }])
+  if (action === 'create') expect(await sql('SELECT remote_id FROM block_events')).toEqual([{ remote_id: null }])
+  else expect(await sql('SELECT * FROM block_events')).toEqual(links)
+
+  await connect()
+  expect(await connection()).toMatchObject({ status: 'ok', failures: 0, next_run_at: now() })
+  await round()
+  const removed = action === 'get' || action === 'remove'
+  expect(fake.events.size).toBe(removed ? 0 : 1)
+  expect(await list()).toMatchObject([{ id: block.id, sync: removed ? 'none' : 'synced' }])
+})
+
+it.each([[400, 99991679], [503, 0]])('ignores a late view failure after renewed consent (%i, %i)', async (status, code) => {
+  const { fake, round, connect, connection } = await setup()
+  fake.before = async ({ action }) => {
+    if (action !== 'view') return
+    await connect()
+    return Response.json({ code }, { status })
+  }
+  await round()
+  expect(await connection()).toMatchObject({ status: 'ok', failures: 0, last_error: null, next_run_at: now() })
+  fake.before = undefined
+  await round()
+  expect(await connection()).toMatchObject({ last_sync_at: now() })
 })
 
 it('uses the new token pair after a later 5xx, then stops only on revoked consent', async () => {
@@ -337,12 +387,13 @@ it('honours the one-second delay, backoff and expiry when polling', async () => 
   }
 })
 
-it('recovers a lost creation outside the import window even after the idempotency key has expired', async () => {
-  const { fake, create, round, edit, remote } = await setup()
-  const b = await create({ start: '2027-07-17T08:00Z', end: '2027-07-17T09:00Z' })
+it.each(['inside', 'outside'])('recovers a lost creation %s the import window after an origin change', async where => {
+  const { fake, create, round, edit, remote, deps } = await setup()
+  const b = await create(where === 'inside' ? {} : { start: '2027-07-17T08:00Z', end: '2027-07-17T09:00Z' })
   fake.fail('create', 'after')
   await round()
   fake.keys.clear()
+  deps.config = { ...config, publicOrigin: 'https://new.example.org' }
   await edit(b, { title: '变更' })
   await round()
   expect(fake.events.size).toBe(1)

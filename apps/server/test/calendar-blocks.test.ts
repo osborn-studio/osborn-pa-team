@@ -26,6 +26,27 @@ async function resetQueue() {
   await company('UPDATE calendar_connections SET requested_at = NULL')
 }
 
+it.each(['expired', 'missing'])('leaves the queue untouched when manual sync finds the connection %s', async status => {
+  const { owner } = await connected()
+  await request(owner, 'POST', 'blocks', 201, times)
+  await company("UPDATE blocks SET sync = 'failed' WHERE owner_id = $1", [owner])
+  if (status === 'expired') {
+    await company("UPDATE calendar_connections SET status = 'expired' WHERE user_id = $1", [owner])
+  } else {
+    await company('DELETE FROM calendar_connections WHERE user_id = $1', [owner])
+  }
+  const connection = () => company('SELECT * FROM calendar_connections WHERE user_id = $1', [owner])
+  const blocks = () => company('SELECT * FROM blocks WHERE owner_id = $1', [owner])
+  const before = await connection()
+  const failed = await blocks()
+  advance(60_000)
+  expect(await request(owner, 'POST', 'calendar/sync', 403)).toEqual({
+    error: { code: 'forbidden', message: '请先连接飞书日历或重新授权。' },
+  })
+  expect(await connection()).toEqual(before)
+  expect(await blocks()).toEqual(failed)
+})
+
 it('queues writes, cancellations, deletions and personal imports only for writable connections', async () => {
   const { owner, member, colleague } = await connected()
   for (const user of [member, colleague]) {

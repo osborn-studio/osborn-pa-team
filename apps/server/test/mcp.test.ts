@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { AppKey, Task } from '@ospa/contract'
 import { beforeAll, expect, it, onTestFinished, vi } from 'vitest'
@@ -86,6 +87,14 @@ async function checkTools(client: Client, allowed: string[]) {
     expect(annotations?.openWorldHint).toBe(false)
     if (reads.includes(name.slice(5))) expect(annotations?.readOnlyHint).toBe(true)
     if (name === 'ospa_delete') expect(annotations?.destructiveHint).toBe(true)
+    if (name.startsWith('ospa_create_') || ['ospa_add_review', 'ospa_checkin', 'ospa_schedule'].includes(name)) {
+      expect(inputSchema.properties?.requestId).toMatchObject({
+        format: 'uuid', description: '新建时生成一个 UUID；超时后重试时沿用同一个，避免重复创建。',
+      })
+      expect(inputSchema.required).not.toContain('requestId')
+    } else {
+      expect(inputSchema.properties?.requestId).toBeUndefined()
+    }
     if (name === 'ospa_get' || name === 'ospa_delete') {
       const kinds = ['goal', 'task', 'project']
       if (name === 'ospa_delete') kinds.push('block')
@@ -94,6 +103,7 @@ async function checkTools(client: Client, allowed: string[]) {
       expect(description).toMatch(/编号.*kind.*UUID/)
     }
   }
+  expect(client.getInstructions()).toContain('新建超时后，用同一个 requestId 重试。')
 }
 
 it.each(['modern', 'legacy'] as const)('uses the official %s client and the same task operations as HTTP', async era => {
@@ -127,6 +137,35 @@ it.each(['modern', 'legacy'] as const)('uses the official %s client and the same
   expect(await call(client, 'ospa_get', { kind: 'task', id: hidden.id }, true)).toEqual(missing)
   await expect(client.callTool({ name: 'ospa_unknown', arguments: {} })).rejects.toMatchObject({ code: -32602 })
   if (era === 'modern') await expect(client.listen({ toolsListChanged: true })).rejects.toThrow()
+})
+
+it('replays a create by requestId across MCP and HTTP and rejects different content', async () => {
+  const { manager } = await seed()
+  const client = await connect(await tokenFor(manager))
+  const args = { title: '跟进', requestId: randomUUID() }
+  const first = await call(client, 'ospa_create_task', args)
+  expect(first.id).toEqual(expect.any(String))
+  expect(await call(client, 'ospa_create_task', args)).toEqual(first)
+  expect(await request(manager, 'POST', 'tasks', 201, { title: args.title }, args.requestId))
+    .toMatchObject({ id: first.id })
+  expect(await call(client, 'ospa_create_task', { ...args, title: '另一份计划' }, true))
+    .toEqual({ code: 'key_reused', message: '请求标识已用于其他操作，请换一个新的 UUID。' })
+  expect(await call(client, 'ospa_list_tasks')).toMatchObject({ items: [{ id: first.id }] })
+})
+
+it('creates twice without requestId and rejects malformed or misplaced requestId', async () => {
+  const { manager } = await seed()
+  const client = await connect(await tokenFor(manager))
+  const args = { title: '跟进' }
+  const first = await call(client, 'ospa_create_task', args)
+  const second = await call(client, 'ospa_create_task', args)
+  expect(second.id).not.toBe(first.id)
+  expect(await call(client, 'ospa_update_task', {
+    id: first.id, version: 1, status: 'doing', requestId: randomUUID(),
+  }, true)).toMatchObject({ code: 'invalid' })
+  expect(await call(client, 'ospa_create_task', { ...args, requestId: 'not-a-uuid' }, true))
+    .toMatchObject({ code: 'invalid', fields: { requestId: expect.any(String) } })
+  expect((await call(client, 'ospa_list_tasks')).items).toHaveLength(2)
 })
 
 it('gets and deletes records by number alone, ignoring prefix case', async () => {

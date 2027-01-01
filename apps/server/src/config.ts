@@ -10,6 +10,7 @@ export interface Org {
 
 const required = z.string().trim().min(1)
 const orgSlug = z.string().regex(/^[a-z][a-z0-9_-]*$/)
+const proxyRange = z.union([z.cidrv4(), z.cidrv6()]).refine(value => /\/[1-9]\d*$/.test(value))
 
 export class ConfigError extends Error {}
 
@@ -21,6 +22,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
       return url.origin === value && (url.protocol === 'https:' ||
         (env.NODE_ENV !== 'production' && url.protocol === 'http:' && url.hostname === 'localhost'))
     }),
+    TRUSTED_PROXY: z.union([z.literal(''), z.ipv4(), z.ipv6(), proxyRange]).optional(),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).refine(s => URL.canParse(s) && !!new URL(s).hostname),
     TOKEN_KEY: z.base64().transform(value => Buffer.from(value, 'base64')).refine(key => key.length === 32),
     PORT: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(65535)).default(3000),
@@ -46,8 +48,11 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     })
   }
   if (!base.success || bad.size) throw new ConfigError(`Invalid configuration keys: ${[...bad].join(', ')}`)
-  const { PUBLIC_ORIGIN, DATABASE_URL, TOKEN_KEY, PORT } = base.data
-  return { publicOrigin: PUBLIC_ORIGIN, databaseUrl: DATABASE_URL, tokenKey: TOKEN_KEY, port: PORT, orgs }
+  const { PUBLIC_ORIGIN, TRUSTED_PROXY, DATABASE_URL, TOKEN_KEY, PORT } = base.data
+  return {
+    publicOrigin: PUBLIC_ORIGIN, trustedProxy: TRUSTED_PROXY || undefined,
+    databaseUrl: DATABASE_URL, tokenKey: TOKEN_KEY, port: PORT, orgs,
+  }
 }
 
 export type Config = ReturnType<typeof loadConfig> & { webDist?: string }

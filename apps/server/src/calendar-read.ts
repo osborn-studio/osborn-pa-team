@@ -45,7 +45,7 @@ export async function stored({ tx, user }: Context, window: Window) {
   return { links, sample }
 }
 
-export async function verify(api: Calendar, window: Window, snapshot: Awaited<ReturnType<typeof stored>>, origin: string) {
+export async function verify(api: Calendar, window: Window, snapshot: Awaited<ReturnType<typeof stored>>) {
   const { events, from, to } = window
   const seen = [...events.values()].filter(e => e !== null)
   const series = new Map<string, Remote[]>()
@@ -73,7 +73,7 @@ export async function verify(api: Calendar, window: Window, snapshot: Awaited<Re
     const id = link.remote_id
     let item = id ? events.get(id) : undefined
     if (!id) {
-      const marker = blockUrl(origin, link.id)
+      const marker = blockUrl('', link.id)
       item = seen.find(e => e.description?.includes(marker))
       // A future create can lose its answer long before it enters the import window.
       if (!item && link.pending && link.agreed && !overlaps(link.agreed, from, to)) {

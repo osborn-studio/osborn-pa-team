@@ -149,7 +149,7 @@ async function revise(api: Client, args: Args, data: Record<string, unknown>, lo
 }
 
 export async function run(args: Args, log: (line: string) => void, protect: (secret: string) => void) {
-  const { command, fields, id } = args
+  const { command, fields, id, requestId } = args
   if (command === 'install') return install(hasLogin())
   if (command === 'mcp config') return mcpConfig()
   const api = new Client(fields.server)
@@ -183,21 +183,21 @@ export async function run(args: Args, log: (line: string) => void, protect: (sec
       return api.call('GET /api/blocks', { from: day, to: day, ...data, ...args.week && week() })
     }
     case 'okr': return api.call('GET /api/objectives', data)
-    case 'okr add': return api.call('POST /api/objectives', data)
-    case 'kr add': return api.call('POST /api/objectives/:id/key-results', data, id)
+    case 'okr add': return api.call('POST /api/objectives', data, undefined, requestId)
+    case 'kr add': return api.call('POST /api/objectives/:id/key-results', data, id, requestId)
     case 'kr update':
       if (!Object.keys(data).length) usage('请填写进度、信心或说明')
-      return api.call('POST /api/key-results/:id/checkins', data, id)
-    case 'review add': return api.call('POST /api/projects/:id/reviews', data, id)
+      return api.call('POST /api/key-results/:id/checkins', data, id, requestId)
+    case 'review add': return api.call('POST /api/projects/:id/reviews', data, id, requestId)
     case 'goal list': return api.call('GET /api/goals', data)
     case 'goal show': return api.call('GET /api/goals/:id', {}, id)
-    case 'goal add': return api.call('POST /api/goals', data)
+    case 'goal add': return api.call('POST /api/goals', data, undefined, requestId)
     case 'task list': return api.call('GET /api/tasks', data)
     case 'task show': return api.call('GET /api/tasks/:id', {}, id)
-    case 'task add': return api.call('POST /api/tasks', data)
+    case 'task add': return api.call('POST /api/tasks', data, undefined, requestId)
     case 'project list': return api.call('GET /api/projects', data)
     case 'project show': return api.call('GET /api/projects/:id', {}, id)
-    case 'project add': return api.call('POST /api/projects', data)
+    case 'project add': return api.call('POST /api/projects', data, undefined, requestId)
     case 'schedule': {
       blockTimes(data)
       let goal = /^G-/i.test(id!)
@@ -210,7 +210,7 @@ export async function run(args: Args, log: (line: string) => void, protect: (sec
         }
       }
       data[goal ? 'goalId' : 'taskId'] = id
-      return api.call('POST /api/blocks', data)
+      return api.call('POST /api/blocks', data, undefined, requestId)
     }
     default: return revise(api, args, data, log)
   }

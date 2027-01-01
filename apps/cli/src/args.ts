@@ -31,7 +31,7 @@ const flags: Record<string, string> = {
   'block rm': 'date force',
   'import personal': 'from-server from to dry-run visibility',
 }
-const options: ParseArgsOptionsConfig = {}
+const options: ParseArgsOptionsConfig = { 'request-id': { type: 'string' } }
 for (const key of Object.values(flags).join(' ').split(/ +/)) {
   if (key) options[key] = { type: 'string' }
 }
@@ -58,6 +58,7 @@ const help = `用法  ospa <命令> [选项] [--json]
   team [姓名] [--week | --from 日期 --to 日期] [--period 2027Q1]
   import personal [--from-server URL] [--from 日期] [--to 日期] [--dry-run]
 日期使用上海时间 YYYY-MM-DD。重名时可用 UUID，项目的 --members 用英文逗号分隔姓名。
+新增类命令可加 --request-id UUID，超时后用同一个 UUID 重跑，不会重复创建。
 修改或删除遇到冲突时，--force 可按最新版本重试一次。日程默认查找今天前 30 天至后 31 天。
 OSPA_SERVER 和 OSPA_TOKEN 可覆盖登录配置。个人版令牌用 OSPA_PERSONAL_TOKEN 或在终端隐藏输入。
 运行 ospa <命令> --help 查看可用选项。示例
@@ -82,6 +83,9 @@ export function parse(args: string[]) {
     return { help: help + extra, json: !!values.json }
   }
   if (!allowed) usage('请指定有效的命令。\n' + help)
+  const adding = command.endsWith(' add')
+  if (adding || command === 'kr update' || command === 'schedule') allowed.push('request-id')
+  let requestId: string | undefined
   const fields: Record<string, string | undefined> = {}
   const seen = new Set<string>()
   for (const t of tokens) {
@@ -89,7 +93,10 @@ export function parse(args: string[]) {
     if (t.name !== 'json' && !allowed.includes(t.name)) usage(`${command} 不支持 --${t.name}`)
     if (seen.has(t.name)) usage(`请勿重复指定 --${t.name}`)
     seen.add(t.name)
-    if (t.value !== undefined) fields[t.name] = t.value
+    if (t.name === 'request-id') {
+      if (!Uuid.safeParse(t.value).success) usage('--request-id 需要有效的 UUID')
+      requestId = t.value
+    } else if (t.value !== undefined) fields[t.name] = t.value
   }
 
   let id: string | undefined
@@ -101,7 +108,7 @@ export function parse(args: string[]) {
       usage('请提供正确的记录编号或 UUID')
     }
   }
-  if (command.endsWith(' add')) {
+  if (adding) {
     const key = command === 'review add' ? 'conclusion' : 'title'
     fields[key] ??= positionals.shift()
     if (!fields[key]?.trim()) usage(key === 'title' ? '请提供标题' : '请提供复盘结论')
@@ -116,7 +123,8 @@ export function parse(args: string[]) {
       [values.week, fields.date !== undefined, fields.from !== undefined].filter(Boolean).length > 1)) {
     usage('请单独使用 --week、--date 或成对的 --from 和 --to')
   }
-  return { json: !!values.json, command, group, id, fields, force: !!values.force, dryRun: !!values['dry-run'], week: !!values.week }
+  return { json: !!values.json, command, group, id, fields, requestId,
+    force: !!values.force, dryRun: !!values['dry-run'], week: !!values.week }
 }
 
 export type Args = Extract<ReturnType<typeof parse>, { command: string }>

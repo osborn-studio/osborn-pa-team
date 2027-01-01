@@ -17,6 +17,7 @@ const tools = {
   '.claude': 'Claude Code',
   '.workbuddy': 'WorkBuddy',
   '.minimax': 'MiniMax Code',
+  '.qwenworkcn': '千问办公',
 }
 
 function replace(file: string, data: Buffer | string, executable = false) {
