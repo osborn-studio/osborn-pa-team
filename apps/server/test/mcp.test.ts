@@ -86,7 +86,13 @@ async function checkTools(client: Client, allowed: string[]) {
     expect(JSON.stringify(inputSchema)).not.toContain('"$ref"')
     expect(annotations?.openWorldHint).toBe(false)
     if (reads.includes(name.slice(5))) expect(annotations?.readOnlyHint).toBe(true)
-    if (name === 'ospa_delete') expect(annotations?.destructiveHint).toBe(true)
+    if (name === 'ospa_delete') {
+      expect(annotations?.destructiveHint).toBe(true)
+      expect({ instructions: client.getInstructions(), description }).toEqual({
+        instructions: expect.stringContaining('用户点名的、由其负责且没有下级内容的一条记录可以直接删除；删除或修改多条、或涉及他人的记录前先征得同意。'),
+        description: expect.stringContaining('删除目标、任务、项目或日程，须传当前版本。用户没有点名，或记录下面还有其他内容时，先征得同意。'),
+      })
+    }
     if (name.startsWith('ospa_create_') || ['ospa_add_review', 'ospa_checkin', 'ospa_schedule'].includes(name)) {
       expect(inputSchema.properties?.requestId).toMatchObject({
         format: 'uuid', description: '新建时生成一个 UUID；超时后重试时沿用同一个，避免重复创建。',

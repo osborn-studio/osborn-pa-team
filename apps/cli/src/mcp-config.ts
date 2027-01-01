@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -7,10 +7,21 @@ function quote(path: string) {
   return "'" + path.replaceAll("'", apostrophe) + "'"
 }
 
+function nodeCommand() {
+  const node = process.execPath
+  const opt = node.replace(/\/Cellar\/(node(?:@\d+)?)\/\d[^/]*\/bin\/node$/, '/opt/$1/bin/node')
+  if (opt === node) return node
+  try {
+    return realpathSync(opt) === realpathSync(node) ? opt : node
+  } catch {
+    return node
+  }
+}
+
 export function mcpConfig() {
   const installed = join(homedir(), '.local', 'bin', 'ospa.mjs')
   const file = existsSync(installed) ? installed : resolve(process.argv[1]!)
-  const command = process.execPath
+  const command = nodeCommand()
   const launch = `osborn-pa -- ${quote(command)} ${quote(file)} mcp`
   return {
     mcpServers: { 'osborn-pa': { command, args: [file, 'mcp'] } },
