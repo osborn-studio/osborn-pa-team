@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { KeyResult, Objective } from '@ospa/contract'
-import { useLoad } from './api'
+import { refresh, request, useLoad } from './api'
 import { dateLabel, period, shanghai, today } from './dates'
 import { Icon } from './icons'
 import {
   CheckinForm, confidence, ObjectiveForm, OkrButton, PeriodPicker, ResultForm, statuses, visibilityText,
 } from './OkrForm'
-import { Dialog, Empty, Load, Segments, Status, useMe } from './ui'
+import { DueStatus } from './status'
+import { Dialog, Empty, Load, Notify, SaveButton, Segments, Status, useMe, useNow, useWrite } from './ui'
+import { GoalTabs, MoreRows, PageTitle, SectionHead } from './Work'
 import { GoalButton, TaskButton } from './WorkForm'
 
 function cycleLabel(cycle: string) {
@@ -21,24 +23,75 @@ function cycleLabel(cycle: string) {
   return label + '，还剩 ' + (end - now) / 86400000 + ' 天'
 }
 
+function daysSinceUpdate(result: KeyResult, now: number) {
+  return Math.floor((now - Date.parse(result.lastCheckinAt ?? result.createdAt)) / 86400000)
+}
+
+function conclusion(items: Objective[], now: number) {
+  if (!items.some(o => o.status !== 'dropped')) return '这个周期还没有 OKR'
+  const results = items.filter(o => o.status === 'active').flatMap(o => o.keyResults)
+  if (!results.length) return '还没有关键结果'
+  const off = results.filter(k => k.confidence === 'off_track').length
+  const risk = results.filter(k => k.confidence === 'at_risk').length
+  const stale = results.map(k => daysSinceUpdate(k, now)).filter(days => days >= 14)
+  return [
+    off && off + ' 项已偏离',
+    risk && risk + ' 项有风险',
+    stale.length === 1 ? '1 项 ' + stale[0] + ' 天没更新' : stale.length && stale.length + ' 项超过 14 天没更新',
+  ].filter(Boolean).join('，') || '关键结果都正常'
+}
+
 function ResultDetail({ result, edit }: { result: KeyResult, edit: () => void }) {
+  const me = useMe()
+  const [limit, setLimit] = useState(100)
+  const [showAll, setShowAll] = useState(false)
   const goals = useLoad('GET /api/goals', { query: { keyResult: result.id, owner: 'all', status: 'all' } })
   const tasks = useLoad('GET /api/tasks', { query: { keyResult: result.id, assignee: 'all', status: 'all' } })
   const checkins = useLoad('GET /api/key-results/:id/checkins', { params: { id: result.id }, query: {} })
-  return <ul className="kids">
-    <li><b>{result.ref} · 关联的目标和任务</b>{result.canEdit && <button className="btn text" onClick={edit}>编辑关键结果</button>}
-      <Load state={goals} what="目标" /><Load state={tasks} what="任务" /></li>
-    {goals.data?.items.length === 0 && tasks.data?.items.length === 0 &&
-      <li className="meta">还没有关联项，可在目标或任务中选择这项关键结果。</li>}
-    {goals.data?.items.map(g => <li key={g.id}><GoalButton goal={g} /><span className="meta">目标 · {g.owner.name} · {g.tasks.done}/{g.tasks.total} 任务</span></li>)}
-    {tasks.data?.items.map(t => <li key={t.id}><TaskButton task={t} /><span className="meta">任务 · {t.assignee.name} · {t.status === 'done' ? '已完成' : dateLabel(t.dueDate)}</span></li>)}
-    <li><b>更新记录</b><Load state={checkins} what="更新记录" />
-      {checkins.data?.items.length === 0 && <span className="meta">还没有更新记录。</span>}</li>
-    {checkins.data?.items.map(c => <li key={c.id}>
-      <span className="meta">{shanghai(c.createdAt).replace('T', ' ')} · {c.person.name} · {confidence[c.confidence]}</span>
-      {c.value !== null && <b>{result.metric === 'done' ? (c.value ? '已完成' : '未完成') : c.value + result.unit}</b>}{c.note}
-    </li>)}
-  </ul>
+  const linked = [...(goals.data?.items ?? []), ...(tasks.data?.items ?? [])]
+  const records = checkins.data?.items.slice().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+  return <div className="goals-details">
+    <header className="sh">
+      <b>{result.ref} · 关联的目标和任务</b>
+      {result.canEdit && <div className="actions"><button className="btn text" onClick={edit}>编辑关键结果</button></div>}
+    </header>
+    <Load state={goals} what="目标" />
+    <Load state={tasks} what="任务" />
+    {goals.data && tasks.data && !linked.length &&
+      <p className="meta">还没有关联项，可以在目标或任务中选择这项关键结果。</p>}
+    <ul className="goals-list">{linked.slice(0, limit).map(item => {
+      const person = 'bucket' in item ? item.owner : item.assignee
+      return <li className="li" key={item.id}>
+        <div className="bd">
+          <div className="t">{'bucket' in item ? <GoalButton goal={item} /> : <TaskButton task={item} />}</div>
+          <div className="m">
+            <span>{'bucket' in item ? '目标' : '任务'}</span>
+            <span>{person.id === me.id ? '你' : person.name}负责</span>
+            {'bucket' in item && item.tasks.total > 0 && <span>任务 {item.tasks.done}/{item.tasks.total}</span>}
+            <DueStatus item={item} />
+            {item.status === 'done' && <Status kind="good">已完成</Status>}
+            {item.status === 'cancelled' && <span>已放弃</span>}
+          </div>
+        </div>
+      </li>
+    })}</ul>
+    <MoreRows total={linked.length} limit={limit} setLimit={setLimit} />
+    <b>更新记录</b>
+    <Load state={checkins} what="更新记录" />
+    {records?.length === 0 && <p className="meta">还没有更新记录。</p>}
+    <ul className="goals-list">{records?.slice(0, showAll ? undefined : 10).map(c => <li className="li" key={c.id}>
+      <div className="bd">
+        <div className="m">
+          <time dateTime={c.createdAt}>{shanghai(c.createdAt).replace('T', ' ')}</time>
+          <span>{c.person.id === me.id ? '你' : c.person.name}</span>
+          <span>{confidence[c.confidence]}</span>
+          {c.value !== null && <b>{result.metric === 'done' ? (c.value ? '已完成' : '还没完成') : c.value + result.unit}</b>}
+        </div>
+        {c.note && <p>{c.note}</p>}
+      </div>
+    </li>)}</ul>
+    {records && records.length > 10 && !showAll && <button className="btn text" onClick={() => setShowAll(true)}>看全部</button>}
+  </div>
 }
 
 function Reminder({ result, days }: { result: KeyResult, days: number }) {
@@ -66,84 +119,171 @@ function Reminder({ result, days }: { result: KeyResult, days: number }) {
   </>
 }
 
-function ResultRow({ result, objective }: { result: KeyResult, objective: Objective }) {
+const tones = { on_track: 'good', at_risk: 'warn', off_track: 'bad' } as const
+
+function ResultValue({ result: k }: { result: KeyResult }) {
+  if (k.metric === 'tasks') return <>
+    <span>{k.tasks.total ? k.tasks.done + ' / ' + k.tasks.total + ' 件' : '还没有关联任务'}</span>
+    <span>按关联任务算</span>
+  </>
+  if (k.metric === 'done') return <><span>{k.progress ? '已完成' : '还没完成'}</span><span>按是否完成算</span></>
+  const unit = k.unit ? ' ' + k.unit : ''
+  return <>
+    <span>{k.startValue > k.targetValue
+      ? '现在 ' + k.currentValue + unit + '，目标 ' + k.targetValue + unit
+      : k.currentValue + ' / ' + k.targetValue + unit}</span>
+    <span>按数字算</span>
+  </>
+}
+
+function ResultRow({ result: k, objective, now }: { result: KeyResult, objective: Objective, now: number }) {
   const me = useMe()
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState<KeyResult>()
   const [checkin, setCheckin] = useState<KeyResult>()
-  const days = Math.floor((Date.now() - Date.parse(result.lastCheckinAt ?? result.createdAt)) / 86400000)
-  const risk = result.confidence !== 'on_track'
-  return <>
-    <div className="kr">
-      <div>
+  const days = daysSinceUpdate(k, now)
+  const percent = Math.round(k.progress * 100)
+  return <li className="li goals-result">
+    <div className="bd">
+      <div className="t">
         <button className="who" title="查看关联项和更新记录" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {result.title} <Icon name={expanded ? 'down' : 'right'} />
+          {k.title} <Icon name={expanded ? 'down' : 'right'} />
         </button>
-        <div className="meta">{result.owner.name}{result.dueDate && ' · ' + dateLabel(result.dueDate) + '截止'}
-          {result.metric === 'tasks' && ' · 按任务自动计算'}
-          {days >= 14 && <Status kind="note">{days} 天没更新</Status>}
-          {days >= 14 && me.id !== result.owner.id && <Reminder result={result} days={days} />}</div>
       </div>
-      <div><span className="num">{result.metric === 'tasks' ? result.tasks.done + ' / ' + result.tasks.total + ' 任务'
-        : result.metric === 'done' ? (result.progress ? <Status kind="good">已完成</Status> : '未完成')
-          : result.currentValue + (result.startValue > result.targetValue ? ' → ' : ' / ') + result.targetValue + ' ' + result.unit}</span>
-        <div className={risk ? 'bar risk' : 'bar'} role="progressbar" aria-label={result.title}
-          aria-valuenow={Math.round(result.progress * 100)}><i style={{ width: result.progress * 100 + '%' }} /></div>
+      <div className="m">
+        <ResultValue result={k} />
+        {k.owner.id !== objective.owner.id && <span>{k.owner.id === me.id ? '你' : k.owner.name}负责</span>}
+        {k.dueDate && <span>{dateLabel(k.dueDate)}截止</span>}
+        {!k.lastCheckinAt && k.confidence === 'on_track'
+          ? <Status kind="note">还没有更新过</Status>
+          : <Status kind={tones[k.confidence]}>{confidence[k.confidence]}</Status>}
+        {objective.status === 'active' && days >= 14 && <>
+          <Status kind="warn">{days} 天没更新</Status>
+          {me.id !== k.owner.id && <Reminder result={k} days={days} />}
+        </>}
       </div>
-      <Status kind={risk ? 'bad' : 'good'}>{confidence[result.confidence]}</Status>
-      {result.canEdit ? <button className="btn" onClick={() => setCheckin(result)}>更新</button>
-        : <button className="btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看'}</button>}
     </div>
-    {expanded && <ResultDetail result={result} edit={() => setEditing(result)} />}
+    {(k.metric !== 'tasks' || k.tasks.total > 0) && <div className="goals-progress meta">
+      <div className="pg" role="progressbar" aria-label={k.title} aria-valuenow={percent}>
+        <i style={{ width: percent + '%' }} />
+      </div>
+      <span>{percent}%</span>
+    </div>}
+    {k.canEdit ? <button className="btn" onClick={() => setCheckin(k)}>更新</button>
+      : <button className="btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看'}</button>}
+    {expanded && <ResultDetail result={k} edit={() => setEditing(k)} />}
     {editing && <ResultForm initial={editing} objective={objective} close={() => setEditing(undefined)} />}
     {checkin && <CheckinForm result={checkin} visibility={objective.visibility} close={() => setCheckin(undefined)} />}
-  </>
+  </li>
 }
 
-function ObjectiveCard({ objective: o, compact }: { objective: Objective, compact: boolean }) {
+function ObjectiveCard({ objective: o, compact, limit, now }: {
+  objective: Objective, compact: boolean, limit: number, now: number
+}) {
+  const me = useMe()
   const [editing, setEditing] = useState<Objective>()
   const [adding, setAdding] = useState(false)
-  return <article className={compact ? 'panel okr compact' : 'panel okr'}>
-    <header>
-      <div><h2>{o.title}</h2>
-        <span className="meta">{o.owner.name}负责 · {visibilityText[o.visibility]}
-          {o.parent && ' · 对齐「' + o.parent.title + '」'}{o.status !== 'active' &&
-            <Status kind={o.status === 'done' ? 'good' : 'note'}>{statuses[o.status]}</Status>}</span>
-        {o.note && <p>{o.note}</p>}
-        {o.canEdit && <div className="actions">
-          <button className="btn text" onClick={() => setAdding(true)}>添加关键结果</button>
-          <button className="btn text" onClick={() => setEditing(o)}>编辑 OKR</button>
-        </div>}
-      </div>
-      <span className="pct">{o.progress === null ? '没有记录' : Math.round(o.progress * 100) + '%'}</span>
+  const Heading = compact ? 'h3' : 'h2'
+  return <li className="panel goals-objective">
+    <header className="sh">
+      <Heading>{o.title}</Heading>
+      <span className="n meta">{o.progress === null ? '还没有关键结果' : '完成 ' + Math.round(o.progress * 100) + '%'}</span>
+      {o.canEdit && <div className="actions">
+        <button className="btn text small" onClick={() => setAdding(true)}>加关键结果</button>
+        <button className="btn text small" onClick={() => setEditing(o)}>编辑 OKR</button>
+      </div>}
     </header>
-    {o.keyResults.map(result => <ResultRow key={result.id} result={result} objective={o} />)}
+    <p className="meta actions">
+      <span>{o.owner.id === me.id ? '你' : o.owner.name}负责</span>
+      <span>{visibilityText[o.visibility]}</span>
+      {o.parent && <span>对齐「{o.parent.title}」</span>}
+      {o.status === 'done' && <Status kind="good">{statuses[o.status]}</Status>}
+    </p>
+    {o.note && <p>{o.note}</p>}
+    <ul className="goals-list">{o.keyResults.slice(0, limit).map(k => <ResultRow key={k.id} result={k} objective={o} now={now} />)}</ul>
     {adding && <ResultForm objective={o} close={() => setAdding(false)} />}
     {editing && <ObjectiveForm initial={editing} cycle={editing.period} close={() => setEditing(undefined)} />}
-  </article>
+  </li>
+}
+
+function DroppedRow({ objective }: { objective: Objective }) {
+  const { save, busy, feedback } = useWrite()
+  const notify = useContext(Notify)
+  function restore() {
+    const params = { id: objective.id }
+    void save('PATCH /api/objectives/:id', { params, body: { version: objective.version, status: 'active' } }, undefined, saved => {
+      const key = crypto.randomUUID()
+      notify('已恢复「' + saved.title + '」', async () => {
+        await request('PATCH /api/objectives/:id', { params, body: { version: saved.version, status: 'dropped' } }, undefined, key)
+        refresh()
+      })
+    })
+  }
+  return <li className="li">
+    <div className="bd"><div className="t">{objective.title}</div>{feedback}</div>
+    {objective.canEdit && <SaveButton className="btn" busy={busy} onClick={restore}>恢复</SaveButton>}
+  </li>
+}
+
+function Objectives({ items, compact, now }: { items: Objective[], compact: boolean, now: number }) {
+  const [limit, setLimit] = useState(100)
+  const [droppedLimit, setDroppedLimit] = useState(100)
+  const dropped = items.filter(o => o.status === 'dropped')
+  // 一张卡片可能有很多关键结果，按行限制渲染数量。还未添加结果的卡片也占一行。
+  let rows = 0
+  const cards = items.filter(o => o.status !== 'dropped').map(o => {
+    const remaining = limit - rows
+    rows += Math.max(1, o.keyResults.length)
+    return remaining > 0 && <ObjectiveCard key={o.id} objective={o} compact={compact} limit={remaining} now={now} />
+  })
+  return <div className="stack">
+    {rows > 0 && <ul className="stack goals-objectives">{cards}</ul>}
+    <MoreRows total={rows} limit={limit} setLimit={setLimit} />
+    {dropped.length > 0 && <details className="panel">
+      <summary>已放弃 {dropped.length}</summary>
+      <ul className="goals-list">{dropped.slice(0, droppedLimit).map(o => <DroppedRow key={o.id} objective={o} />)}</ul>
+      <MoreRows total={dropped.length} limit={droppedLimit} setLimit={setDroppedLimit} />
+    </details>}
+  </div>
 }
 
 export function Okr({ owner }: { owner?: string, id?: string }) {
   const me = useMe()
+  const now = useNow()
   const [cycle, setCycle] = useState(period(today()))
   const [view, setView] = useState('公司')
   const list = useLoad('GET /api/objectives', { query: { period: cycle, owner: owner ?? (view === '我的' ? me.id : 'all') } })
-  const items = list.data?.items.filter(o => owner || view !== '公司' || o.visibility === 'org')
-  return <section>
-    <header>
-      {owner ? <h2>OKR</h2> : <h1>OKR</h1>}
-      {!owner && <p>{cycleLabel(cycle)}</p>}
-      <div className="end">
-        {!owner && <Segments options={['公司', '我的', '全部']} value={view} onChange={setView} />}
-        <PeriodPicker value={cycle} onChange={setCycle} />
-        {!owner && <OkrButton cycle={cycle} onSaved={(newCycle, visibility, person) => {
+  const items = list.data?.items.filter(o => owner ? o.status === 'active' : view !== '公司' || o.visibility === 'org') ?? []
+  const empty = list.data && !list.error && !items.length
+  const filtered = view === '我的' || (view === '公司' && !!list.data?.items.length)
+  const emptyCycle = empty && !filtered
+  return <section className={owner ? 'goals-page panel goals-compact' : 'goals-page'}>
+    {owner ? <SectionHead title="OKR" count={items.length || undefined} /> : <>
+      <PageTitle name="OKR" state={list} conclusion={conclusion(items, now)}
+        line={<>季度或年度要达到的结果，14 天没更新会提醒。<span>{cycleLabel(cycle)}</span></>} />
+      <GoalTabs current="okr" />
+    </>}
+    <div className="actions goals-filters">
+      <PeriodPicker value={cycle} onChange={setCycle} />
+      {!owner && <Segments options={['公司', '我的', '全部']} value={view} onChange={setView} />}
+      {!owner && <div className={emptyCycle ? 'goals-okr-create meta empty' : 'goals-okr-create'}>
+        {emptyCycle && <>
+          <b>这个周期还没有 OKR</b>
+          <p>写下这段时间最想达到的结果，再定怎么算完成。</p>
+        </>}
+        <OkrButton cycle={cycle} onSaved={(newCycle, visibility, person) => {
           setCycle(newCycle)
           if ((view === '公司' && visibility !== 'org') || (view === '我的' && person !== me.id)) setView('全部')
-        }} />}
-      </div>
-    </header>
+        }} />
+      </div>}
+    </div>
+    {owner && <p className="meta">只列出你有权限看到的内容。</p>}
     <Load state={list} what="OKR" />
-    {items?.length === 0 && <Empty>{owner ? '这个周期暂无可见的 OKR，可切换周期查看。' : '这个周期暂无符合条件的 OKR。点「新建 OKR」写下目标，再添加关键结果。'}</Empty>}
-    <div className="stack">{items?.map(o => <ObjectiveCard key={o.id} objective={o} compact={!!owner} />)}</div>
+    {empty && owner && <Empty>没有你能看到的没做完的 OKR</Empty>}
+    {empty && !owner && filtered && <Empty>
+      <b>没有符合条件的 OKR</b>
+      <button className="btn" onClick={() => setView('全部')}>看全部</button>
+    </Empty>}
+    {items.length > 0 && <Objectives key={cycle + (owner ?? view)} items={items} compact={!!owner} now={now} />}
   </section>
 }

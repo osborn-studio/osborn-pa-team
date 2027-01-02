@@ -1,94 +1,128 @@
-/* 目标 */
-.board, .quad { display: grid; gap: var(--os-s3); align-items: start }
-.board {
-  grid-auto-flow: column;
-  grid-auto-columns: max(calc(var(--os-aside) / 2), calc((100% - 3 * var(--os-s3)) / 4));
-  overflow-x: auto;
-  padding-bottom: var(--os-s2);
-}
-.quad { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-.col { min-width: 0; padding: var(--os-s3); background: var(--os-sunken); border-radius: var(--os-r-lg) }
-.col.drop { outline: 2px solid var(--os-action); outline-offset: -2px; background: var(--os-selected) }
-.col h2 { display: flex; justify-content: space-between; font-size: var(--os-t-md) }
-.goal { padding: var(--os-s3) }
-.goal + .goal { margin-top: var(--os-s2) }
-.goal .who { width: 100% }
-.goal .meta { display: flex; flex-wrap: wrap; gap: var(--os-s1) var(--os-s2); align-items: center }
-.goal .actions { margin-top: var(--os-s2) }
-.goal select { padding-inline: var(--os-s2) }
-@media (max-width:760px) {
-  .board, .quad { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) }
-}
-
-/* 任务 */
-#tasks th:first-child { width: var(--os-bar) }
-#tasks th:last-child { width: 15% }
-@media (max-width:760px) {
-  :is(#goals, #tasks) header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--os-s2) }
-  :is(#goals, #tasks) .end { display: contents }
-  :is(#goals, #tasks) header select { grid-row: 1; grid-column: 2; justify-self: end }
-  :is(#goals, #tasks) header .primary { justify-self: end }
-  :is(#goals, #tasks) .seg { justify-self: start }
-  #tasks tr { grid-template-columns: var(--os-ctl) minmax(0, 1fr) minmax(var(--os-ctl), 26%) }
-  #tasks td:first-child { grid-row: 1 / 3 }
-  #tasks td:nth-child(3), #tasks td:nth-child(4) { display: none }
-  #tasks td:nth-child(5) { grid-column: 2 }
-  #tasks td:last-child { grid-column: 3; grid-row: 1 / 3 }
-}
-
-/* OKR */
-.okr { padding: 0 }
-.okr > header { margin: 0; padding: var(--os-s4) }
-.okr > header > div { flex: 1 }
-.okr > header h2 { line-height: var(--os-lh) }
-.okr .pct { font-size: var(--os-t-xl); font-weight: var(--os-w-bold) }
-.kr {
+/* 四个页签 */
+.goals-page, .goals-list :is(.bd, .t, .m) > * { min-width: 0; overflow-wrap: anywhere }
+.goals-title {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 20% auto auto;
-  gap: var(--os-s4);
-  align-items: center;
-  padding: var(--os-s3) var(--os-s4);
-  border-top: var(--os-bw) solid var(--os-line);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--os-s1);
+  margin-bottom: var(--os-s5);
 }
-.kr .num {
-  display: block;
-  color: var(--os-ink-2);
-  font-size: var(--os-t-sm);
-  text-align: right;
-  margin-bottom: var(--os-s1);
-}
-.kids {
-  padding: var(--os-s2) var(--os-s4);
-  background: var(--os-sunken);
-  list-style: none;
-  border-top: var(--os-bw) solid var(--os-line);
-}
-.kids li { display: flex; flex-wrap: wrap; gap: var(--os-s2); padding-block: var(--os-s1); align-items: center }
-.compact .kr { grid-template-columns: minmax(0, 1fr) fit-content(40%); gap: var(--os-s2) var(--os-s3) }
-@media (max-width:760px) {
-  .kr { grid-template-columns: minmax(0, 1fr) fit-content(40%); gap: var(--os-s2) var(--os-s3) }
-}
-
-/* 项目 */
-.proj {
-  display: grid;
-  grid-template-columns: var(--os-bar) minmax(0, 1fr) auto;
-  gap: var(--os-s4);
-  align-items: start;
-}
-.proj h2 { margin: 0 }
-.proj > .actions { max-width: calc(var(--os-dialog) / 2); justify-content: flex-end }
-.why {
-  display: flex;
+.goals-tabs {
+  position: static;
+  height: auto;
+  padding: 0;
+  flex-direction: row;
   flex-wrap: wrap;
-  gap: var(--os-s2) var(--os-s4);
-  margin-top: var(--os-s2);
-  font-size: var(--os-t-sm);
-  color: var(--os-ink-2);
+  background: none;
+  border: 0;
+  border-bottom: var(--os-bw) solid var(--os-line);
 }
-.why b { color: var(--os-ink) }
-.why + div, .proj p + h2 { margin-top: var(--os-s4) }
+.goals-filters { gap: var(--os-s3); margin-bottom: var(--os-s4) }
+.goals-filters > .primary, .goals-okr-create { margin-left: auto }
+.goals-okr-create.empty { flex-basis: 100% }
+.goals-page [role=alert] { margin-bottom: var(--os-s3) }
+.goals-page .sh h3 { margin: 0 }
+.goals-page .sh h2 .n { margin-left: var(--os-s1); font-weight: var(--os-w-normal) }
+.goals-list, .goals-objectives, .goals-timeline { list-style: none }
+.goals-list > .li > .done-check { margin-inline: calc(-1 * var(--os-s3)) }
+.goals-list .t :is(.who, a) {
+  min-height: var(--os-ctl-s);
+  justify-content: flex-start;
+  text-align: left;
+}
+.goals-list .m button.text { padding-inline: 0 }
+.goals-list .acts select { height: var(--os-ctl-s); padding-block: 0 }
+.goals-list .acts select[aria-busy=true] {
+  background-color: var(--os-sunken);
+  border-style: dashed;
+  cursor: wait;
+}
+.goals-list .li:has(> [role=alert]) { flex-wrap: wrap }
+.goals-list .li > [role=alert] { order: 1; flex-basis: 100% }
+.goals-foot, .goals-more, .goals-compact > p + .stack { margin-top: var(--os-s4) }
+.goals-time {
+  display: inline-block;
+  margin-block: var(--os-s1);
+  padding: var(--os-s2) var(--os-s3);
+  border: var(--os-bw) dashed var(--os-line-control);
+  border-radius: var(--os-r-md);
+}
+.goals-page [data-drop] {
+  outline: 2px solid var(--os-action);
+  outline-offset: -2px;
+  background: var(--os-selected);
+  color: var(--os-ink);
+}
+
+/* 关键结果 */
+.goals-objective .sh > .actions > .text { padding-inline-end: 0 }
+.goals-result {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(var(--os-row), 1fr) auto;
+}
+.goals-result > button { grid-column: 3 }
+.goals-progress { display: flex; align-items: center; gap: var(--os-s3) }
+.goals-progress .pg { min-width: 0; flex: 1 }
+.goals-progress span { text-align: right; min-width: var(--os-ctl) }
+.goals-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: var(--os-s4);
+  border-radius: var(--os-r-md);
+  background: var(--os-sunken);
+}
+.goals-details > b { display: block; margin-block: var(--os-s3) var(--os-s2) }
+.goals-compact .goals-result { grid-template-columns: minmax(0, 1fr) auto }
+.goals-compact .goals-result > .bd { grid-column: 1 / -1 }
+.goals-compact .goals-result > button { grid-column: 2 }
+
+/* 项目详情 */
+.goals-back { gap: var(--os-s1); margin-bottom: var(--os-s2) }
+.goals-project-head p { margin-top: var(--os-s1) }
+.goals-project-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--os-s5);
+}
+.goals-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--os-s3);
+  margin: 0;
+}
+.goals-facts dt, .goals-timeline time { color: var(--os-ink-2); font-size: var(--os-t-sm) }
+.goals-facts dd { margin: 0; text-align: right }
+.goals-facts li + li { margin-top: var(--os-s2) }
+.goals-timeline li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
+  gap: var(--os-s3);
+  padding-block: var(--os-s3);
+}
+.goals-timeline li + li { border-top: var(--os-bw) solid var(--os-line) }
+
+@media (min-width:761px) {
+  .panel.goals-page, .goals-page > .panel, .goals-page .stack > .panel {
+    padding-inline: calc(var(--os-s4) + var(--os-s1));
+  }
+  .goals-list .t :is(.who, a) { margin-block: calc(-1 * var(--os-s1)) }
+}
+@media (max-width:1180px) {
+  .goals-project-detail { grid-template-columns: minmax(0, 1fr); gap: var(--os-s4) }
+}
 @media (max-width:760px) {
-  .proj { grid-template-columns: var(--os-bar) minmax(0, 1fr); gap: var(--os-s3) }
-  .proj > .actions { grid-column: 2; justify-content: flex-start; max-width: none }
+  .goals-title { margin-bottom: var(--os-s4) }
+  .goals-filters .seg { flex: 1 1 auto }
+  .goals-filters .seg button { flex: 1 0 auto; padding-inline: var(--os-s1) }
+  .goals-list > .li { flex-wrap: wrap }
+  .goals-list > .li > .done-check { margin-inline-end: calc(-1 * var(--os-s2)) }
+  .goals-list > .li:has(> .acts) > .bd { flex-basis: 33.333% }
+  .goals-list > .li > .acts { margin-left: auto; max-width: 100% }
+  .goals-list .m button.text, .goals-list .t :is(.who, a) { min-width: var(--os-ctl) }
+  .goals-time { padding: 0; border: 0 }
+  .goals-result { grid-template-columns: minmax(0, 1fr) auto }
+  .goals-result > .bd { grid-column: 1 / -1 }
+  .goals-result > button { grid-column: 2 }
+  .goals-details { padding: var(--os-s3) }
+  .goals-timeline li { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) }
 }
