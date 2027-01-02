@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { ActivityList, SearchList, BlockList, BlockWrite, Goal, GoalDetail, GoalList, Task, TaskList, Visibility } from '@ospa/contract'
+import {
+  ActivityList, AppKey, BlockList, type BlockStatus, BlockWrite, Goal, GoalDetail, GoalList, SearchList, Task, TaskList, Visibility,
+} from '@ospa/contract'
 import { expect, it } from 'vitest'
-import { db } from './harness.js'
+import { app, db } from './harness.js'
 import { request, seed as viewers } from './viewers.js'
 
 const times = { start: '2026-12-24T09:00:00+08:00', end: '2026-12-24T10:00:00+08:00' }
-const calendar = 'blocks?from=2026-12-24&to=2026-12-24&user=all'
+const range = 'blocks?from=2026-12-24&to=2026-12-24'
+const calendar = range + '&user=all'
 
 async function seed() {
   const users = await viewers()
@@ -85,6 +88,69 @@ it.each(Visibility.options)('checks reads, links, activity and edits for %s reco
       { version: 1, status: 'done' })
   }
 }, 20000)
+
+async function createBlocks(user: string, visibility: Visibility, statuses: BlockStatus[]) {
+  const blocks = []
+  const hour = (h: number) => `2026-12-24T${h}:00:00+08:00`
+  for (const [i, status] of statuses.entries()) {
+    const title = '日程' + i
+    const fields = { title, visibility, start: hour(10 + i), end: hour(11 + i) }
+    const { id, version, owner, start, end, allDay } = BlockWrite.parse(await request(user, 'POST', 'blocks', 201, fields))
+    if (status !== 'planned') {
+      BlockWrite.parse(await request(user, 'PATCH', 'blocks/' + id, 200, { version, status }))
+    }
+    blocks.push({
+      full: { id, title, status, busyOnly: false },
+      busy: { id, owner, start, end, allDay, busyOnly: true },
+    })
+  }
+  return blocks
+}
+
+it.each(['private', 'managers', 'org'] as const)('shows cancelled %s blocks only to content readers', async visibility => {
+  const { owner, colleague, manager } = await seed()
+  const blocks = await createBlocks(owner, visibility, ['planned', 'done', 'cancelled'])
+  const full = blocks.map(b => b.full)
+  const busy = blocks.slice(0, 2).map(b => b.busy)
+  const paths = [range + '&user=' + owner, calendar]
+  const org = visibility === 'org'
+  const managers = visibility !== 'private'
+  function check(body: unknown, read: boolean, label: string) {
+    const { items } = BlockList.parse(body)
+    if (read) expect(items, label).toMatchObject(full)
+    else {
+      expect(JSON.stringify(body), label).not.toContain('日程')
+      expect.soft(items, label).toEqual(busy)
+    }
+  }
+  for (const [viewer, read] of [[owner, true], [colleague, org], [manager, managers]] as const) {
+    for (const path of paths) check(await request(viewer, 'GET', path), read, viewer + ' ' + path)
+  }
+  for (const [role, read] of [['member', org], ['manager', managers]] as const) {
+    const { token } = AppKey.parse(await request(manager, 'POST', 'apps', 201, { name: '助手' + role, role, access: 'read' }))
+    for (const path of paths) {
+      const response = await app.inject({ url: '/api/' + path, headers: { authorization: 'Bearer ' + token } })
+      expect(response.statusCode, path).toBe(200)
+      check(response.json(), read, role + ' app ' + path)
+    }
+  }
+})
+
+it('skips private cancellations before paging a manager’s busy times', async () => {
+  const { owner, manager } = await seed()
+  const blocks = await createBlocks(owner, 'private', ['planned', 'cancelled', 'cancelled', 'done', 'cancelled'])
+  for (const [viewer, expected] of [
+    [owner, blocks.map(b => b.full)], [manager, [blocks[0]!.busy, blocks[3]!.busy]],
+  ] as const) {
+    let cursor: string | null = null
+    for (const [i, item] of expected.entries()) {
+      const path = calendar + '&limit=1' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
+      const page = BlockList.parse(await request(viewer, 'GET', path))
+      expect(page).toMatchObject({ items: [item], nextCursor: i + 1 === expected.length ? null : expect.any(String) })
+      cursor = page.nextCursor
+    }
+  }
+})
 
 it('keeps private titles out of a manager’s busy times, default titles, links and activity', async () => {
   const { owner, manager } = await seed()

@@ -13,7 +13,9 @@ export async function blocks({ tx, user }: Context, where: string, params: unkno
       to_jsonb(b.created_at) AS "createdAt", to_jsonb(b.updated_at) AS "updatedAt",
       ${person('b.owner_id')} AS owner, ${link('goal', 'b.goal_id')} AS goal,
       ${link('task', 'b.task_id')} AS task, ${readable('block', 'b')} AS visible
-    FROM blocks b WHERE b.deleted_at IS NULL AND (${where}) ORDER BY b.start_at, b.id ${paging}`, params)
+    FROM blocks b WHERE b.deleted_at IS NULL AND (${where})
+      AND (b.status <> 'cancelled' OR ${readable('block', 'b')})
+    ORDER BY b.start_at, b.id ${paging}`, params)
   return rows.map(({ visible, ...row }) => redactBlock({
     ...row, busyOnly: false, canEdit: row.source === 'app' && canWrite('block', user, { owner_id: row.owner.id }),
   }, visible))
