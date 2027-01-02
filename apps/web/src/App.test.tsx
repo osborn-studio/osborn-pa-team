@@ -1,8 +1,9 @@
 import { StrictMode } from 'react'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
-import { fake, me } from './fake'
+import { today } from './dates'
+import { fake, list, me, now, self } from './fake'
 import { session } from './storage'
 
 afterEach(() => {
@@ -64,12 +65,29 @@ it.each([599_999, 600_000])('登录前的安排链接只保留十分钟（%i 毫
   signedOut('?login=cancelled&block=' + block + '&other=value', '#cal')
   await act(async () => { render(<App />) })
   fireEvent.click(screen.getByRole('button', { name: '重新登录' }))
+  expect(session.read('ospa.returnTo')).toBe('?block=' + block + '#cal')
   cleanup()
   vi.unstubAllGlobals()
   vi.advanceTimersByTime(elapsed)
-  fake({}, '')
+  const date = today()
+  const entry = {
+    id: block, owner: self, title: '签约前复核', busyOnly: false, allDay: false,
+    status: 'planned', canEdit: true, version: 1, createdAt: now, updatedAt: now,
+    start: date + 'T10:00:00+08:00', end: date + 'T11:00:00+08:00',
+    goal: null, task: null, visibility: 'managers', source: 'app', sync: 'synced', url: null,
+  }
+  const first = { ...entry, id: crypto.randomUUID(), title: '早会', start: date + 'T09:00:00+08:00', end: entry.start }
+  fake({ 'GET /api/blocks': () => list(first, entry) }, '')
   await act(async () => { render(<App />) })
-  expect(location.search + location.hash).toBe(elapsed < 600_000 ? '?block=' + block + '#cal' : '')
+  if (elapsed < 600_000) {
+    const dialog = within(screen.getByRole('dialog', { name: '编辑安排' }))
+    expect(dialog.getByRole<HTMLInputElement>('textbox', { name: '标题' }).value).toBe(entry.title)
+    expect(location.search + location.hash).toBe('#cal')
+  } else {
+    expect(screen.getByRole('heading', { name: '今天的安排' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(location.search + location.hash).toBe('')
+  }
   expect(session.read('ospa.returnTo')).toBeNull()
 })
 
@@ -123,8 +141,8 @@ it.each(['允许', '拒绝'])('命令行确认码和设备名称核对后可%s�
   await screen.findByText(/办公室电脑/)
   expect(screen.getByText(code)).toBeTruthy()
   expect(post).not.toHaveBeenCalled()
-  await click(label)
-  await screen.findByText('已' + label + '登录')
+  await click(label + '登录')
+  await screen.findByText(label === '允许' ? '已允许登录，请回到终端继续。' : '已拒绝登录，这台电脑无法访问你的内容。')
   expect(post).toHaveBeenCalledOnce()
   expect(fetcher.mock.calls.some(([path]) => path === '/api/today')).toBe(false)
 })
@@ -137,11 +155,11 @@ it('登录请求刷新失败，重新读取期间不能用上一次的内容批�
     .mockImplementationOnce(() => new Promise(() => {}))
   fake({ 'GET /api/cli/login/ABCD-EFGH': load }, '?cli=ABCD-EFGH')
   render(<App />)
-  await screen.findByRole('button', { name: '允许' })
+  await screen.findByRole('button', { name: '允许登录' })
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   await click('重新读取')
   expect(load).toHaveBeenCalledTimes(3)
-  expect(screen.queryByRole('button', { name: '允许' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '允许登录' })).toBeNull()
 })
 
 it('飞书日历授权后优先回到同步设置，能看到连接结果', async () => {
@@ -203,5 +221,5 @@ it('无效或已过期的命令行请求不能批准', async () => {
   }, '?cli=ABCD-EFGH')
   render(<App />)
   await screen.findByText(/重新运行 ospa login/)
-  expect(screen.queryByRole('button', { name: '允许' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '允许登录' })).toBeNull()
 })

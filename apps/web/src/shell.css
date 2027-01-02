@@ -23,7 +23,9 @@ main {
   border-radius: var(--os-r-sm);
 }
 .shell-skip:focus { transform: none }
-.shell-skip:hover { background: var(--os-action-hover) }
+@media (hover: hover) {
+  .shell-skip:hover { background: var(--os-action-hover) }
+}
 
 .shell-top {
   position: sticky;
@@ -87,7 +89,9 @@ main {
   background: var(--os-surface);
   border: var(--os-bw) solid var(--os-line-control);
 }
-.shell-find:enabled:hover { background: var(--os-sunken) }
+@media (hover: hover) {
+  .shell-find:enabled:hover { background: var(--os-sunken) }
+}
 .shell-find kbd {
   margin-left: auto;
   font: inherit;
@@ -108,7 +112,9 @@ main {
   text-decoration: none;
   color: var(--os-ink-2);
 }
-.shell-nav a:hover { color: var(--os-ink) }
+@media (hover: hover) {
+  .shell-nav a:hover { color: var(--os-ink) }
+}
 .shell-nav a[aria-current] {
   color: var(--os-ink);
   background: none;

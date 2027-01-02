@@ -20,7 +20,8 @@ it('#more 使用外框提供的账号，不额外读取清单', async () => {
   render(<App />)
   await screen.findByRole('heading', { name: '更多', level: 1 })
   expect(screen.getByRole('link', { name: /^飞书日历同步/ }).getAttribute('href')).toBe('#settings/sync')
-  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/me'])
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method} ${url}`))
+    .toEqual(['GET /api/me', 'GET /api/today'])
 })
 
 it.each(['member', 'manager'] as const)('更多按用途列出 %s 可以进入的地址，不请求数据', role => {

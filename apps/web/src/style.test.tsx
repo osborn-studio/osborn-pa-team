@@ -14,6 +14,27 @@ afterEach(cleanup)
 
 const css = (selector: string) => getComputedStyle(document.querySelector(selector)!)
 
+it.each(['style', 'shell', 'plan', 'today'])('%s.css 只在支持悬停时改变底色、边框、文字颜色或下划线', name => {
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8'))
+  function check(rules: CSSRuleList, media = '') {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule) check(rule.cssRules, rule.conditionText)
+      if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes(':hover')) continue
+      if (!Array.from(rule.style).some(key => /^(background|border|color|text-decoration|text-underline)\b/.test(key))) continue
+      // 排期抽屉在触屏上仅恢复原底色，选中行保留选中色。
+      if (name === 'plan' && media === '(hover: none)') {
+        const color = rule.selectorText === '.plan-pick[aria-pressed=true]:hover' ? 'var(--os-selected)' : 'transparent'
+        expect(rule.style.cssText).toBe(`background-color: ${color};`)
+      } else {
+        expect(media, rule.selectorText).toBe('(hover: hover)')
+      }
+    }
+  }
+  expect.hasAssertions()
+  check(sheet.cssRules)
+})
+
 it('页签用下划线标出当前页，单选和分段按钮保留完整点击高度', () => {
   render(<>
     <nav className="tabs"><a href="#tasks" aria-current="page">任务</a><a href="#goals">目标</a></nav>

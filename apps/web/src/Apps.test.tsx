@@ -46,10 +46,11 @@ it('负责人在成员下方看到对接、上次使用时间、到期提醒和�
   const fetcher = fake({ 'GET /api/apps': () => [app, second, expired] }, '#settings')
   render(<App />)
   await screen.findByRole('heading', { level: 1, name: '设置' })
-  expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual([
-    expect.stringMatching(/^飞书日历/), '谁能看到我的内容', '成员管理', '对接其他产品', '命令行和 AI 工具',
+  const main = within(screen.getByRole('main'))
+  expect(main.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual([
+    '飞书日历同步', '谁能看到我的内容', '成员管理', '对接其他产品', '命令行和 AI 工具',
   ])
-  await go('#settings/apps')
+  location.hash = '#settings/apps'
   await screen.findByText(app.name)
   expect(screen.getByRole('heading', { level: 1, name: '1 个产品正在对接' })).toBeTruthy()
   expect(screen.getByText('每个产品用自己的密钥访问，可以随时停用。')).toBeTruthy()
@@ -239,9 +240,9 @@ it('普通成员在设置和新建任务时都能看到带应用标记的名称'
   fake({}, '#settings/visibility', { ...me, role: 'member', canSeeMe: [{ ...other, app: false }, viewer] })
   render(<App />)
   await screen.findByText(/应用 日报助手/)
-  await go('#tasks')
+  location.hash = '#tasks'
   await screen.findByText(/公司负责人（周航、应用 日报助手）可见/)
-  await click('新建任务')
+  fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: '新建任务' }))
   expect(within(screen.getByRole('dialog')).getByText(/公司负责人（周航、应用 日报助手）可以看到/)).toBeTruthy()
 })
 

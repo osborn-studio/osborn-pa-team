@@ -436,7 +436,8 @@ it('示例数据在今日和日历里展示全天、带链接的飞书日程和�
   expect(await screen.findByText('全天')).toBeTruthy()
   expect(screen.getByText('飞书日程')).toBeTruthy()
   expect(screen.getByText(/待同步到飞书/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '日历' }))
+  const nav = within(screen.getByRole('navigation', { name: '主导航' }))
+  fireEvent.click(nav.getByRole('link', { name: '排期' }))
   fireEvent.click(await screen.findByRole('button', { name: /项目例会.*飞书日程/ }))
   expect(screen.getByRole('link', { name: '在飞书中修改' })).toBeTruthy()
 })
@@ -616,19 +617,23 @@ it('未找到的飞书安排只提示一次，无效参数直接忽略', async (
 it('日、周共用整周，手机收窄保留日期，月末和跨年按上海日期翻页', async () => {
   vi.useFakeTimers()
   vi.setSystemTime('2026-12-31T16:00:00Z')
-  let resize!: (event: { matches: boolean }) => void
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: (_: string, fn: typeof resize) => { resize = fn } }))
+  const media = Object.assign(new EventTarget(), { matches: false })
+  vi.stubGlobal('matchMedia', () => media)
+  function resize(matches: boolean) {
+    media.matches = matches
+    media.dispatchEvent(Object.assign(new Event('change'), { matches }))
+  }
   const load = vi.fn((_: unknown, url: URL) => { ranges.push(url.search); return list() })
   const ranges: string[] = []
   fake({ 'GET /api/blocks': load }, '#cal')
   await act(async () => { render(<App />) })
   expect(screen.getByText('12 月 28 日至 1 月 1 日')).toBeTruthy()
   expect(screen.getByRole('button', { name: '今天', pressed: true })).toBeTruthy()
-  act(() => resize({ matches: true }))
+  act(() => resize(true))
   expect(screen.queryByRole('button', { name: '周' })).toBeNull()
   expect(columns()[0]?.dataset.day).toBe('2027-01-01')
   fireEvent.click(screen.getByRole('button', { name: '周日，1 月 3 日' }))
-  act(() => resize({ matches: false }))
+  act(() => resize(false))
   fireEvent.click(screen.getByRole('button', { name: '周' }))
   expect(columns().map(c => c.dataset.day)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-03'])
   expect(ranges).toEqual(['?from=2026-12-28&to=2027-01-03'])

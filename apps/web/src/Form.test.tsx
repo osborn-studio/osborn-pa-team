@@ -65,7 +65,9 @@ it('新建目标，按选择说明可见范围，写入后刷新看板', async (
   const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')
   IdempotencyKey.parse(new Headers(post?.[1]?.headers).get('Idempotency-Key'))
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/api/me', '/api/goals', '/api/goals', '/api/goals'])
+  expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+    '/api/me', '/api/goals', '/api/today', '/api/goals', '/api/goals', '/api/today',
+  ])
 })
 
 it('创建任务失败保留输入，再次保存沿用同一操作号', async () => {

@@ -421,7 +421,9 @@
   width: auto;
   z-index: 2;
 }
-.plan-page .plan-gap:enabled:hover { background: var(--os-selected) }
+@media (hover: hover) {
+  .plan-page .plan-gap:enabled:hover { background: var(--os-selected) }
+}
 .plan-drag-label {
   position: fixed;
   z-index: 50;

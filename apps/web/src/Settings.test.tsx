@@ -184,7 +184,8 @@ it.each(['#settings', '#settings/missing'])('%s 打开同一份设置目录，�
   expect(screen.queryByText('ospa mcp config')).toBeNull()
   expect(screen.getAllByRole('link').map(link => link.getAttribute('href')).filter(href => href?.startsWith('#settings/')))
     .toEqual(['#settings/sync', '#settings/visibility', '#settings/members', '#settings/apps', '#settings/cli'])
-  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/me'])
+  expect(fetcher.mock.calls.map(([url, init]) => `${init?.method} ${url}`))
+    .toEqual(['GET /api/me', 'GET /api/today'])
 })
 
 it.each([
@@ -197,8 +198,10 @@ it.each([
   const fetcher = fake({}, '#settings/' + part)
   render(<App />)
   await screen.findByRole('heading', { name: title, level: 1 })
-  expect(screen.getByRole('link', { name: '更多' }).getAttribute('href')).toBe('#more')
-  expect(fetcher.mock.calls.map(([path]) => path.split('?')[0])).toEqual(url ? ['/api/me', url] : ['/api/me'])
+  const main = within(screen.getByRole('main'))
+  expect(main.getByRole('link', { name: '更多' }).getAttribute('href')).toBe('#more')
+  expect(fetcher.mock.calls.map(([path, init]) => `${init?.method} ${path.split('?')[0]}`))
+    .toEqual(['GET /api/me', ...(url ? ['GET ' + url] : []), 'GET /api/today'])
 })
 
 it.each([['members', '成员管理'], ['apps', '对接其他产品']] as const)('成员直接打开 %s 不发送请求', (id, title) => {
@@ -378,7 +381,9 @@ it('服务端拒绝降级时显示原因，自己降级成功后立即离开管�
     })
   fake({ 'GET /api/me': () => user, ['PATCH /api/members/' + self.id]: patch }, '#settings/members')
   render(<App />)
-  const row = within((await screen.findByText(self.name)).closest('li')!)
+  await screen.findByRole('heading', { level: 1, name: '2 位成员，2 位负责人' })
+  const main = within(screen.getByRole('main'))
+  const row = within(main.getByText(self.name).closest('li')!)
   async function change() {
     fireEvent.click(row.getByRole('button', { name: '改为成员' }))
     await click('把林晓改为成员')

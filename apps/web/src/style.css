@@ -101,10 +101,12 @@ button.text {
   padding-inline: var(--os-s3);
   font-size: var(--os-t-sm);
 }
-a:hover, summary:hover, button:enabled:hover { background-color: var(--os-hover) }
-.who:hover { text-decoration: underline; text-underline-offset: 3px }
-.btn.primary:enabled:hover { background: var(--os-action-hover); border-color: var(--os-action-hover) }
-.btn.danger:enabled:hover { background: var(--os-bad-soft) }
+@media (hover: hover) {
+  a:hover, summary:hover, button:enabled:hover { background-color: var(--os-hover) }
+  .who:hover { text-decoration: underline; text-underline-offset: 3px }
+  .btn.primary:enabled:hover { background: var(--os-action-hover); border-color: var(--os-action-hover) }
+  .btn.danger:enabled:hover { background: var(--os-bad-soft) }
+}
 .seg {
   display: inline-flex;
   max-width: 100%;
@@ -142,7 +144,9 @@ a:hover, summary:hover, button:enabled:hover { background-color: var(--os-hover)
   text-decoration: none;
   color: var(--os-ink-2);
 }
-.tabs a:hover { color: var(--os-ink) }
+@media (hover: hover) {
+  .tabs a:hover { color: var(--os-ink) }
+}
 .tabs a[aria-current]:not([aria-current=false]) {
   color: var(--os-ink);
   background: none;
@@ -168,7 +172,9 @@ a:hover, summary:hover, button:enabled:hover { background-color: var(--os-hover)
   cursor: pointer;
 }
 .chip svg { width: 15px; height: 15px }
-.chip:hover { background: var(--os-hover) }
+@media (hover: hover) {
+  .chip:hover { background: var(--os-hover) }
+}
 .chip:has(:focus-visible) { outline: 3px solid var(--os-focus); outline-offset: 2px }
 .chip:has(:checked), .chip[aria-pressed=true] {
   background: var(--os-selected);
@@ -216,7 +222,9 @@ input, select, textarea {
 }
 label :is(input, select), textarea { width: 100% }
 textarea { height: auto; min-height: calc(2 * var(--os-ctl)); display: block; resize: vertical }
-:is(input, select, textarea):enabled:hover { border-color: var(--os-ink) }
+@media (hover: hover) {
+  :is(input, select, textarea):enabled:hover { border-color: var(--os-ink) }
+}
 ::placeholder { color: var(--os-ink-3); opacity: 1 }
 details { border-top: var(--os-bw) solid var(--os-line) }
 summary { min-height: var(--os-ctl); padding-block: var(--os-s3); font-weight: var(--os-w-medium) }
@@ -238,7 +246,9 @@ details > :is(.panel, .pair) { margin-bottom: var(--os-s3) }
   accent-color: var(--os-good);
   cursor: pointer;
 }
-.done-check:has(:enabled):hover { background: var(--os-hover) }
+@media (hover: hover) {
+  .done-check:has(:enabled):hover { background: var(--os-hover) }
+}
 .done-check:has(:disabled) { cursor: wait }
 .check::before {
   content: "";
@@ -252,7 +262,9 @@ details > :is(.panel, .pair) { margin-bottom: var(--os-s3) }
 .check svg, .check .spin { grid-area: 1 / 1; position: relative }
 .check[aria-checked=true]::before { background: var(--os-good); border-color: var(--os-good) }
 .check svg { color: var(--os-surface) }
-.check:enabled:hover::before { border-color: var(--os-ink) }
+@media (hover: hover) {
+  .check:enabled:hover::before { border-color: var(--os-ink) }
+}
 .check[aria-busy=true]::before { visibility: hidden }
 @media (max-width:760px) {
   .pair { grid-template-columns: minmax(0, 1fr) }
@@ -366,7 +378,9 @@ header h2 { margin: 0 }
 .li .m { gap: var(--os-s1) var(--os-s3); color: var(--os-ink-2); font-size: var(--os-t-sm) }
 .li > :is(.acts, .actions) { flex: none; max-width: 50% }
 a.li, .li .t a { color: inherit; text-decoration: none }
-.li .t a:hover { text-decoration: underline }
+@media (hover: hover) {
+  .li .t a:hover { text-decoration: underline }
+}
 .li.done .t { color: var(--os-ink-3); text-decoration: line-through }
 .pg, .slab .prog {
   min-width: var(--os-row);
@@ -382,13 +396,17 @@ a.li, .li .t a { color: inherit; text-decoration: none }
   color: var(--os-on-slab);
   border-color: var(--os-slab-line);
 }
-.slab:not(.lite) .btn:not(:disabled):hover { border-color: var(--os-on-slab) }
+@media (hover: hover) {
+  .slab:not(.lite) .btn:not(:disabled):hover { border-color: var(--os-on-slab) }
+}
 .slab:not(.lite) .btn:is(.primary, .pri):where(:not(:disabled)) {
   background: var(--os-on-slab);
   color: var(--os-slab);
   border-color: var(--os-on-slab);
 }
-.slab:not(.lite) .btn:is(.primary, .pri):enabled:hover { background: var(--os-on-slab-2) }
+@media (hover: hover) {
+  .slab:not(.lite) .btn:is(.primary, .pri):enabled:hover { background: var(--os-on-slab-2) }
+}
 .slab:not(.lite) :focus-visible { outline-color: var(--os-on-slab) }
 .slab .prog { margin-top: var(--os-s4) }
 .slab:not(.lite) :is(.pg, .prog) { background: var(--os-slab-line) }
@@ -412,7 +430,9 @@ th, td { padding: var(--os-s2) var(--os-s3); vertical-align: middle }
 th { color: var(--os-ink-2); font-size: var(--os-t-sm); font-weight: var(--os-w-medium) }
 thead th, tr:not(:last-child) > :is(th, td) { border-bottom: var(--os-bw) solid var(--os-line) }
 td { height: var(--os-row) }
-tbody tr:hover { background: var(--os-sunken) }
+@media (hover: hover) {
+  tbody tr:hover { background: var(--os-sunken) }
+}
 .scroll :is(td, th):first-child { padding-left: 0 }
 .scroll :is(td, th):last-child { padding-right: 0 }
 .scroll td:last-child { text-align: right }
@@ -567,7 +587,9 @@ dialog > .actions { margin-top: var(--os-s4) }
   color: inherit;
   border-radius: var(--os-r-sm);
 }
-.toast .btn:enabled:hover { background: var(--os-on-toast); color: var(--os-toast) }
+@media (hover: hover) {
+  .toast .btn:enabled:hover { background: var(--os-on-toast); color: var(--os-toast) }
+}
 .toast :focus-visible { outline-color: var(--os-on-toast) }
 @media (max-width:760px) {
   .toast {
@@ -603,7 +625,9 @@ aside.note h2 { color: var(--os-ink) }
 /* 今日和结束今天 */
 .create { margin-bottom: var(--os-s4) }
 .create .btn.primary { background: var(--os-surface); color: var(--os-ink); border-color: var(--os-line-control) }
-.create .btn.primary:enabled:hover { background: var(--os-hover); border-color: var(--os-line-control) }
+@media (hover: hover) {
+  .create .btn.primary:enabled:hover { background: var(--os-hover); border-color: var(--os-line-control) }
+}
 .time { flex: none; width: calc(2 * var(--os-s7)); font-size: var(--os-t-sm); color: var(--os-ink-2) }
 
 /* 停用、保存中和出错优先于选中、悬停等外观 */

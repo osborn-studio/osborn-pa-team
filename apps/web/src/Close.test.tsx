@@ -32,6 +32,7 @@ it('项目保存参与人和相关人，复盘留空日期时沿用项目周期'
   let submission: CreateReview | undefined
   fake({
     'GET /api/projects': () => project ? list(project) : list(),
+    'GET /api/projects/P-1': () => project,
     'POST /api/projects': body => {
       draft = CreateProject.parse(body)
       const { ownerId, memberIds, stakeholders, ...fields } = draft
@@ -64,9 +65,14 @@ it('项目保存参与人和相关人，复盘留空日期时沿用项目周期'
   fill('姓名或组织', '客户')
   fill('态度', 'supportive')
   await click('保存')
-  await click('打开')
+  fireEvent.click(await screen.findByRole('link', { name: '新品试点' }))
+  await click('编辑项目')
   expect(draft?.memberIds).toEqual([other.id])
   expect(draft?.stakeholders).toMatchObject([{ label: '客户', sentiment: 'supportive' }])
+  const editor = within(screen.getByRole('dialog', { name: '编辑项目' }))
+  expect(editor.getByRole('button', { name: '移除 ' + other.name })).toBeTruthy()
+  expect(editor.getByLabelText<HTMLInputElement>('姓名或组织').value).toBe('客户')
+  fireEvent.click(editor.getByRole('button', { name: '关闭' }))
   await click('写复盘')
   expect(screen.getByText(/按 7 天的周期安排/)).toBeTruthy()
   fill('复盘结论', '确认试点范围')
@@ -151,6 +157,47 @@ function choose(task: Task, name: string | RegExp) {
   fireEvent.change(select, { target: { value: option.value } })
 }
 
+const pageTitle = () => screen.getByRole('heading', { level: 1 }).textContent
+
+it('读取今天的安排和任务及读取失败时，唯一的主标题是结束今天', async () => {
+  open({}, { 'GET /api/today': () => { throw new Error('网络中断') } })
+  expect(pageTitle()).toBe('结束今天')
+  await screen.findByText('没有读到今天的安排和任务')
+  expect(pageTitle()).toBe('结束今天')
+})
+
+it('读取关联任务及读取失败时保留主标题，重试成功后换成清单标题', async () => {
+  vi.useFakeTimers()
+  const read = vi.fn().mockRejectedValueOnce(new Error('网络中断')).mockResolvedValueOnce(second)
+  await act(async () => {
+    open({ blocks: [block(second)], dueTasks: [first] }, { ['GET /api/tasks/' + second.id]: read })
+  })
+  expect(read).toHaveBeenCalledOnce()
+  expect(pageTitle()).toBe('结束今天')
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(screen.getByText('没有读到关联任务')).toBeTruthy()
+  expect(pageTitle()).toBe('结束今天')
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '重新读取' })))
+  expect(pageTitle()).toBe('还有 2 件没做完')
+})
+
+it('等待空档时保留结束今天，清单出现时替换唯一的主标题且不抢焦点', async () => {
+  let resume!: () => void
+  const pending = new Promise<void>(resolve => { resume = resolve })
+  await act(async () => {
+    open({}, { 'GET /api/today': async (_, url) => {
+      const date = url.searchParams.get('date')!
+      if (date === friday) await pending
+      return { ...day, date }
+    } })
+  })
+  expect(pageTitle()).toBe('结束今天')
+  expect(document.activeElement).toBe(document.body)
+  await act(async () => resume())
+  expect(pageTitle()).toBe('还有 3 件没做完')
+  expect(document.activeElement).toBe(document.body)
+})
+
 it('流程 C 一次确认，逾期优先，按展示的三个不重叠时间依次新建，不改截止日期', async () => {
   const fetcher = open()
   await screen.findByRole('button', { name: finish })
@@ -219,6 +266,7 @@ it('没有读到的空档不猜测，允许选其他工作日和重读，保留�
     return [slot(date, '11:00', '11:30')]
   })
   await screen.findByText('没有读到明天的空档')
+  expect(pageTitle()).toBe('还有 2 件没做完')
   expect(chosen(first)).toBe('先不排')
   expect(within(answer(first)).queryByRole('option', { name: /明天/ })).toBeNull()
   choose(first, '1 月 12 日，周二 11:00–11:30')

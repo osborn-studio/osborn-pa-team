@@ -76,7 +76,7 @@ it('按含私人时长的忙闲合计排序，风险、逾期、未更新列在�
   expect(fetcher.mock.calls.some(([p]) => p.startsWith('/api/blocks'))).toBe(false)
   fireEvent.click(people.getByRole('link', { name: other.name }))
   await screen.findByRole('heading', { level: 1, name: other.name })
-  expect(screen.getByRole('link', { name: '团队' }).getAttribute('href')).toBe('#team')
+  expect(within(screen.getByRole('main')).getByRole('link', { name: '团队' }).getAttribute('href')).toBe('#team')
   expect(screen.getByRole('button', { name: '分担任务' })).toBeTruthy()
   expect(screen.getByRole('button', { name: '复制提醒' })).toBeTruthy()
   await click(/^忙碌/)
@@ -100,13 +100,15 @@ it('成员在同事页面和设置中没有管理入口', async () => {
   render(<App />)
   await screen.findByRole('heading', { name: other.name })
   expect(screen.queryByText('指派任务')).toBeNull()
-  await click('设置')
+  await click('我的，' + member.name + '，成员')
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('link', { name: '设置' }))
   await screen.findByRole('heading', { name: '命令行和 AI 工具' })
   expect(screen.queryByText('成员管理')).toBeNull()
   expect(screen.queryByText('对接其他产品')).toBeNull()
   expect(screen.queryByText('新建对接')).toBeNull()
   expect(fetcher.mock.calls.some(([path]) => path === '/api/members' || path === '/api/apps')).toBe(false)
-  expect(screen.getByText('ospa mcp config').parentElement?.textContent).toContain('MCP 设置')
+  location.hash = '#settings/cli'
+  expect((await screen.findByText('ospa mcp config')).parentElement?.textContent).toContain('MCP 设置')
 })
 
 function show(members: TeamRow[], user = me) {
@@ -336,7 +338,7 @@ it('同事编号不存在时给出返回链接', async () => {
   fake({ 'GET /api/team': () => team }, '#team/' + crypto.randomUUID())
   render(<App />)
   await screen.findByText('找不到这位同事')
-  expect(screen.getByRole('link', { name: '团队' }).getAttribute('href')).toBe('#team')
+  expect(within(screen.getByRole('main')).getByRole('link', { name: '团队' }).getAttribute('href')).toBe('#team')
 })
 
 it('从本月看安排再复制提醒，只用本周合计判断是否超出', async () => {

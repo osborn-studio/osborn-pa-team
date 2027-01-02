@@ -491,6 +491,10 @@ function Review({ initial, now, days, future, goals }: {
   </fieldset>
 }
 
+function CloseLoad(props: React.ComponentProps<typeof Load>) {
+  return <><h1>结束今天</h1><Load {...props} /></>
+}
+
 // 拿到清单就结束关联读取，避免全局刷新令正在处理的记录消失。
 function ReadItems({ data, ready }: { data: Today, ready: (items: Item[]) => void }) {
   const me = useMe()
@@ -515,7 +519,7 @@ function ReadItems({ data, ready }: { data: Today, ready: (items: Item[]) => voi
         !b.allDay && Date.parse(b.start) > Date.now()),
     })))
   }, [missing, lookup, me.id, data.date, ready, blocks])
-  return <Load state={{ error: slow && missing ? '请检查网络和查看权限。' : '', retry: refresh }} what="关联任务" />
+  return <CloseLoad state={{ error: slow && missing ? '请检查网络和查看权限。' : '', retry: refresh }} what="关联任务" />
 }
 
 function Prepare({ data, now }: { data: Today, now: number }) {
@@ -525,7 +529,7 @@ function Prepare({ data, now }: { data: Today, now: number }) {
   const [initial, ready] = useState<Item[]>()
   if (!initial) return <ReadItems data={data} ready={ready} />
   const loading = future.find(day => day.initialLoad)
-  if (loading) return <Load state={loading} what="空档" />
+  if (loading) return <CloseLoad state={loading} what="空档" />
   const goals = data.goals.filter(g => g.owner.id === me.id && g.status === 'open' && g.bucket === 'today')
   return <Review initial={initial} now={now} days={days} future={future} goals={goals} />
 }
@@ -535,7 +539,7 @@ export function Close() {
   const state = useDay(dayOf(now))
   return <div className="close-page">
     <a href="#today" className="close-back"><Icon name="left" />今日</a>
-    <Load state={state} what="今天的安排和任务" />
-    {state.data && <Prepare key={state.data.date} data={state.data} now={now} />}
+    {state.data ? <Prepare key={state.data.date} data={state.data} now={now} />
+      : <CloseLoad state={state} what="今天的安排和任务" />}
   </div>
 }
