@@ -2,20 +2,21 @@ import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
-import { fake } from './fake'
+import { fake, me } from './fake'
+import { session } from './storage'
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   localStorage.clear()
   sessionStorage.clear()
   vi.useRealTimers()
-  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
-function signedOut(search: string) {
+function signedOut(search: string, hash = '') {
   const replace = vi.fn()
-  vi.stubGlobal('location', { search, replace })
+  vi.stubGlobal('location', { search, hash, replace, assign: vi.fn() })
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 401 })))
   return replace
 }
@@ -27,13 +28,83 @@ it.each(['failed', 'cancelled'])('登录返回 %s 时等待手动重试', async 
   expect(replace).not.toHaveBeenCalled()
 })
 
-it('同一页只跳转一次，保留公司', async () => {
-  const replace = signedOut('?org=dingmeng&extra=x')
+it('同一页只跳转一次，保留公司，登录后只还原项目地址', async () => {
+  const replace = signedOut('?org=dingmeng&extra=x', '#projects/p-2')
   for (let n = 0; n < 2; n++) {
     await act(async () => { render(<StrictMode><App /></StrictMode>) })
     cleanup()
   }
   expect(replace).toHaveBeenCalledExactlyOnceWith('/auth/feishu/start?org=dingmeng')
+  expect(session.read('ospa.returnTo')).toBe('#projects/p-2')
+  vi.unstubAllGlobals()
+  fake({}, '')
+  await act(async () => { render(<App />) })
+  expect(location.hash).toBe('#projects/p-2')
+  expect(location.search).toBe('')
+  expect(session.read('ospa.returnTo')).toBeNull()
+})
+
+const block = crypto.randomUUID()
+it.each([
+  ['#tasks/T-23', '#tasks/T-23'], ['#goals/g-5', '#goals/g-5'], ['#okr/' + block, '#okr/' + block],
+  ['#team/' + me.id, '#team/' + me.id], ['#settings/visibility', '#settings/visibility'],
+  ['#cal', '?block=' + block + '#cal'], ['#close', '#close'],
+  ['#unknown', null], ['#tasks/abc', null], ['#tasks/G-2', null], ['#settings/unknown', null],
+  ['#goals/G-1/more', null], ['#more?token=x', null],
+] as const)('手动登录只记住允许返回的地址 %s', async (hash, expected) => {
+  signedOut('?login=failed&block=' + block + '&extra=x', hash)
+  await act(async () => { render(<App />) })
+  fireEvent.click(screen.getByRole('button', { name: '重新登录' }))
+  expect(location.assign).toHaveBeenCalledWith('/auth/feishu/start')
+  expect(session.read('ospa.returnTo')).toBe(expected)
+})
+
+it.each([599_999, 600_000])('登录前的安排链接只保留十分钟（%i 毫秒）', async elapsed => {
+  vi.useFakeTimers()
+  signedOut('?login=cancelled&block=' + block + '&other=value', '#cal')
+  await act(async () => { render(<App />) })
+  fireEvent.click(screen.getByRole('button', { name: '重新登录' }))
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.advanceTimersByTime(elapsed)
+  fake({}, '')
+  await act(async () => { render(<App />) })
+  expect(location.search + location.hash).toBe(elapsed < 600_000 ? '?block=' + block + '#cal' : '')
+  expect(session.read('ospa.returnTo')).toBeNull()
+})
+
+it.each(['//example.com/#tasks', '?block=123#cal', '?block=' + block + '&extra=x#cal', '#tasks/T-3/other', '#other'])(
+  '登录后再次验证保存的地址，忽略并清除 %s', async path => {
+    session.write('ospa.returnTo', path, 10)
+    fake({}, '')
+    await act(async () => { render(<App />) })
+    expect(location.search + location.hash).toBe('')
+    expect(session.read('ospa.returnTo')).toBeNull()
+  },
+)
+
+it('不能访问存储时仍可登录和关闭首次提示', async () => {
+  fake({})
+  for (const area of ['sessionStorage', 'localStorage'] as const) {
+    vi.spyOn(window, area, 'get').mockImplementation(() => { throw new DOMException('禁止访问') })
+  }
+  render(<App />)
+  await click('知道了')
+  expect(screen.queryByText('知道了')).toBeNull()
+  expect(screen.getByRole('navigation')).toBeTruthy()
+})
+
+it('启动失败后能重新读取，账号刷新时保留当前页面', async () => {
+  const account = vi.fn().mockRejectedValueOnce(new Error('暂时无法读取')).mockResolvedValueOnce(me)
+    .mockResolvedValue({ ...me, name: '新名字' })
+  fake({ 'GET /api/me': account }, '#more')
+  render(<App />)
+  await click('重试')
+  await screen.findByRole('navigation')
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  await act(async () => { window.dispatchEvent(new Event('members-changed')) })
+  expect(screen.getByRole('button', { name: /我的，新名字/ })).toBeTruthy()
+  expect(location.hash).toBe('#more')
 })
 
 async function click(name: string | RegExp) {
@@ -73,14 +144,55 @@ it('登录请求刷新失败，重新读取期间不能用上一次的内容批�
   expect(screen.queryByRole('button', { name: '允许' })).toBeNull()
 })
 
-it('飞书日历授权后回到设置页，能看到连接结果', async () => {
+it('飞书日历授权后优先回到同步设置，能看到连接结果', async () => {
   sessionStorage.setItem('ospa.calendar', 'pending')
+  session.write('ospa.returnTo', '#tasks', 10)
   fake({}, '')
   render(<App />)
   expect(await screen.findByText('飞书日历已连接，正在同步。')).toBeTruthy()
-  expect(location.hash).toBe('#settings')
+  expect(location.hash).toBe('#settings/sync')
+  expect(session.read('ospa.returnTo')).toBeNull()
   expect(screen.queryByRole('button', { name: '开始订阅' })).toBeNull()
   expect(sessionStorage.getItem('ospa.calendar')).toBeNull()
+})
+
+it('待批准的命令行登录优先于普通返回地址', async () => {
+  session.write('ospa.pendingCli', 'ABCD-EFGH')
+  session.write('ospa.returnTo', '#cal', 10)
+  fake({ 'GET /api/cli/login/ABCD-EFGH': () => ({
+    userCode: 'ABCD-EFGH', name: '工作电脑', expiresAt: new Date(Date.now() + 60000).toISOString(),
+  }) }, '')
+  render(<App />)
+  await screen.findByText(/工作电脑/)
+  expect(document.title).toBe('命令行登录 · Osborn PA 团队版')
+  expect(location.hash).toBe('')
+  expect(session.read('ospa.returnTo')).toBeNull()
+  expect(session.read('ospa.pendingCli')).toBeNull()
+})
+
+it('读取命令行请求时登录过期，重新登录后仍能核对原请求', async () => {
+  const code = 'ABCD-EFGH'
+  const path = 'GET /api/cli/login/' + code
+  fake({ [path]: () => Response.json({ error: { code: 'unauthorized', message: '登录已过期' } }, { status: 401 }) }, '?cli=' + code)
+  render(<App />)
+  await screen.findByRole('button', { name: '重新登录' })
+  expect(session.read('ospa.pendingCli')).toBe(code)
+  cleanup()
+  fake({ [path]: () => ({ userCode: code, name: '原来的电脑', expiresAt: new Date(Date.now() + 60000).toISOString() }) }, '')
+  render(<App />)
+  await screen.findByText(/原来的电脑/)
+  expect(session.read('ospa.pendingCli')).toBeNull()
+})
+
+it('从我的退出登录后，标签页标题和正文都回到登录', async () => {
+  const api = fake({}, '#more')
+  render(<App />)
+  await click(/^我的，/)
+  api.mockResolvedValueOnce(new Response(null, { status: 204 }))
+  await click('退出登录')
+  await screen.findByRole('button', { name: '重新登录' })
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('登录')
+  expect(document.title).toBe('登录 · Osborn PA 团队版')
 })
 
 it('无效或已过期的命令行请求不能批准', async () => {

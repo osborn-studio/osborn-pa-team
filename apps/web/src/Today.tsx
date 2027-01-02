@@ -1,5 +1,5 @@
 import type { FreeSlot, Goal } from '@ospa/contract'
-import { useLoad } from './api'
+import type { useLoad } from './api'
 import { dateLabel, shanghai, time } from './dates'
 import { DayView } from './DayView'
 import { ScheduleButton } from './Schedule'
@@ -20,8 +20,7 @@ function Focus({ goal, slot }: { goal: Goal, slot?: FreeSlot }) {
   </div>
 }
 
-export function Today() {
-  const state = useLoad('GET /api/today', undefined, { poll: true })
+export function Today({ state }: { state: ReturnType<typeof useLoad<'GET /api/today'>> }) {
   const goal = state.data?.focus
   return <DayView state={state} action={<a className="btn" href="#close">结束今天</a>}>
     {(creating, slot) => goal ? <Focus goal={goal} slot={slot} /> : <div className="panel focus">
