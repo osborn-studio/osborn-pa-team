@@ -1,0 +1,205 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { Block, Goal, Task } from '@ospa/contract'
+import * as api from './api'
+import type { Source, Target } from './drag'
+import { fake, now, self } from './fake'
+import { usePlacement } from './plan-save'
+import { Notify, useNotice } from './ui'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const common = { version: 3, createdAt: now, updatedAt: now, canEdit: true, visibility: 'managers' } as const
+const work = { ...common, note: '', dueDate: null, doneAt: null, nextBlockAt: null, parent: null, project: null, keyResult: null }
+const task: Task = {
+  ...work, id: crypto.randomUUID(), ref: 'T-1', title: '核对报价', assignee: self, creator: self,
+  status: 'todo', goal: null, subtasks: { done: 0, total: 0 },
+}
+const goal: Goal = {
+  ...work, id: crypto.randomUUID(), ref: 'G-1', title: '签订合同', owner: self, bucket: 'today', status: 'open',
+  importance: 50, urgency: 50, score: 50, quadrant: 'important_urgent', tier: 'P0', tasks: { done: 1, total: 3 },
+}
+const block = {
+  ...common, id: crypto.randomUUID(), title: '准备资料', owner: self, busyOnly: false, source: 'app',
+  start: '2027-01-07T01:00:00Z', end: '2027-01-07T02:00:00Z', allDay: false, url: null,
+  sync: 'none', task: null, goal: null, status: 'planned',
+} as const satisfies Block
+const slot = { start: '2027-01-07T11:30:00+08:00', end: '2027-01-07T12:00:00+08:00' }
+const path = '/api/blocks/' + block.id
+const answer = { ...block, ...slot, version: 9 }
+const move = { kind: 'move', block } as const
+const conflict = (current: Block) => Response.json({ error: { code: 'conflict', message: '已有更新', current } }, { status: 409 })
+
+function mount(source: Source, target: Target = slot) {
+  const placed = vi.fn()
+  function Calendar({ blocks }: { blocks: Block[] }) {
+    const { place, busy, pending, feedback } = usePlacement(blocks, placed)
+    return <>
+      <button onClick={() => place(source, target)}>放下</button>
+      {busy && <span>正在保存</span>}
+      {pending && <div data-testid="pending">{pending.start} {pending.end} {pending.status}</div>}
+      {feedback}
+    </>
+  }
+  function Page({ blocks }: { blocks: Block[] }) {
+    const { notify, toast } = useNotice()
+    return <Notify value={notify}><Calendar blocks={blocks} />{toast}</Notify>
+  }
+  const { rerender } = render(<Page blocks={[block]} />)
+  fireEvent.click(screen.getByRole('button', { name: '放下' }))
+  return { placed, update: (...blocks: Block[]) => rerender(<Page blocks={blocks} />) }
+}
+
+async function click(name: string) {
+  fireEvent.click(await screen.findByRole('button', { name }))
+}
+
+it('新排任务先显示落点，保存期间不能再放，旧列表不抹掉落点，撤回用返回版本删除', async () => {
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const post = vi.fn(async () => {
+    await wait
+    return { ...answer, overlaps: [{ ...answer, id: crypto.randomUUID(), title: '客户评审会' }] }
+  })
+  const remove = vi.fn()
+  fake({ 'POST /api/blocks': post, ['DELETE ' + path]: remove })
+  const { placed, update } = mount({ kind: 'pool', item: task, length: 30 })
+  expect(screen.getByTestId('pending').textContent).toContain(slot.start)
+  expect(screen.getByText('正在保存')).toBeTruthy()
+  await click('放下')
+  expect(post).toHaveBeenCalledOnce()
+  expect(post).toHaveBeenCalledWith({ ...slot, taskId: task.id }, expect.anything(), expect.anything())
+  await act(async () => release())
+  expect(screen.getByText('已排到 周四 11:30–12:00，和「客户评审会」时间重叠')).toBeTruthy()
+  expect(placed).toHaveBeenCalledWith(answer)
+  update(block)
+  expect(screen.getByTestId('pending').textContent).toContain(slot.start)
+  update(answer)
+  expect(screen.queryByTestId('pending')).toBeNull()
+  await click('撤回')
+  expect(await screen.findByText('已撤回')).toBeTruthy()
+  expect(remove.mock.calls[0]![1].searchParams.get('version')).toBe('9')
+})
+
+it('目标只留时间，失败先回原位并说明原因，重试复用内容和幂等键', async () => {
+  const end = '2027-01-07T12:30:00+08:00'
+  const post = vi.fn().mockRejectedValueOnce(new Error('网络中断')).mockResolvedValue({ ...answer, end, overlaps: [] })
+  fake({ 'POST /api/blocks': post, ['DELETE ' + path]: () => undefined })
+  mount({ kind: 'pool', item: goal, length: 60 }, { ...slot, end })
+  expect((await screen.findByRole('alert')).textContent).toContain('网络中断')
+  expect(screen.queryByTestId('pending')).toBeNull()
+  await click('重试')
+  expect(await screen.findByText('已给「签订合同」留出 周四 11:30–12:30，截止日期不变')).toBeTruthy()
+  expect(post.mock.calls.map(([body]) => body)).toEqual(Array(2).fill({ start: slot.start, end, goalId: goal.id }))
+  const keys = post.mock.calls.map(([, , init]) => init.headers['Idempotency-Key'])
+  expect(keys[0]).toBeTruthy()
+  expect(keys[0]).toBe(keys[1])
+  await click('撤回')
+  await screen.findByText('已撤回')
+  expect(screen.queryByTestId('pending')).toBeNull()
+})
+
+it('刷新后只有忙碌时间可见时，不保留之前的安排详情', async () => {
+  fake({ ['PATCH ' + path]: () => ({ ...answer, overlaps: [] }) })
+  const { update } = mount(move)
+  await screen.findByText('已改到 周四 11:30–12:00')
+  update({ ...slot, id: block.id, owner: self, busyOnly: true, allDay: false })
+  expect(screen.queryByTestId('pending')).toBeNull()
+})
+
+it('改时长保留原版，撤回按答复版本写回上海时间，遇新版本不覆盖', async () => {
+  const target = { start: '2027-01-07T09:00:00+08:00', end: '2027-01-07T10:30:00+08:00' }
+  const patch = vi.fn().mockResolvedValueOnce({ ...answer, ...target, overlaps: [] })
+    .mockImplementation(() => conflict({ ...answer, version: 12 }))
+  fake({ ['PATCH ' + path]: patch })
+  mount({ kind: 'resize', block }, target)
+  expect(await screen.findByText('已改成 1.5 小时，09:00–10:30')).toBeTruthy()
+  await click('撤回')
+  expect(await screen.findByText(/没有撤回，.*更新/)).toBeTruthy()
+  expect(patch.mock.calls.map(([body]) => body)).toEqual([
+    { ...target, version: 3 },
+    { start: target.start, end: '2027-01-07T10:00:00+08:00', version: 9 },
+  ])
+})
+
+it('保留最新的放弃移动并重新读取，保留我的则用最新版本写入，撤回还原覆盖前时间', async () => {
+  const newer = { ...block, version: 7, start: '2027-01-07T09:15:00+08:00' }
+  const patch = vi.fn().mockImplementationOnce(() => conflict(newer)).mockImplementationOnce(() => conflict(newer))
+    .mockResolvedValue({ ...answer, overlaps: [] })
+  fake({ ['PATCH ' + path]: patch })
+  const refresh = vi.fn()
+  window.addEventListener('data-changed', refresh, { once: true })
+  const { placed } = mount(move)
+  const dialog = within(await screen.findByRole('dialog', { name: '保存冲突' }))
+  expect(dialog.getByText('2027-01-07 09:15')).toBeTruthy()
+  expect(dialog.getByText('2027-01-07 11:30')).toBeTruthy()
+  expect(screen.queryByTestId('pending')).toBeNull()
+  await click('保留最新的')
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(placed).not.toHaveBeenCalled()
+  expect(patch).toHaveBeenCalledOnce()
+  await click('放下')
+  await click('保留我的')
+  expect(await screen.findByText('已改到 周四 11:30–12:00')).toBeTruthy()
+  await click('撤回')
+  expect(await screen.findByText('已撤回')).toBeTruthy()
+  expect(patch.mock.calls.map(([body]) => body)).toEqual([
+    { ...slot, version: 3 }, { ...slot, version: 3 }, { ...slot, version: 7 },
+    { start: newer.start, end: '2027-01-07T10:00:00+08:00', version: 9 },
+  ])
+  expect(screen.queryByTestId('pending')).toBeNull()
+})
+
+it('移动失败回退，重试沿用时间、版本和请求键', async () => {
+  const requests = vi.spyOn(api, 'request')
+  const patch = vi.fn().mockRejectedValueOnce(new Error('连接中断')).mockResolvedValue({ ...answer, overlaps: [] })
+  fake({ ['PATCH ' + path]: patch })
+  mount(move)
+  expect((await screen.findByRole('alert')).textContent).toContain('连接中断')
+  expect(screen.queryByTestId('pending')).toBeNull()
+  await click('重试')
+  await screen.findByText('已改到 周四 11:30–12:00')
+  expect(patch.mock.calls.map(([body]) => body)).toEqual(Array(2).fill({ ...slot, version: 3 }))
+  const keys = requests.mock.calls.map(call => call[3])
+  expect(keys[0]).toBeTruthy()
+  expect(keys[0]).toBe(keys[1])
+})
+
+it.each([task, goal])('拖回清单取消关联项的排期，撤回恢复原状态', async item => {
+  const linked = { ...block, ['bucket' in item ? 'goal' : 'task']: { id: item.id, ref: item.ref, title: item.title } }
+  const patch = vi.fn().mockResolvedValue({ ...linked, version: 9, status: 'cancelled', overlaps: [] })
+  fake({ ['PATCH ' + path]: patch })
+  mount({ kind: 'move', block: linked }, 'pool')
+  await screen.findByText('已取消排期，' + ('bucket' in item ? '目标' : '任务') + '还在')
+  await click('撤回')
+  expect(await screen.findByText('已撤回')).toBeTruthy()
+  expect(patch.mock.calls.map(([body]) => body)).toEqual([
+    { version: 3, status: 'cancelled' }, { version: 9, status: 'planned' },
+  ])
+})
+
+it('普通安排不能放回清单，同一时刻不写入', async () => {
+  const fetcher = fake({})
+  mount(move, 'pool')
+  expect(screen.getByText('这是安排，没有对应的任务，不能放回清单')).toBeTruthy()
+  cleanup()
+  mount(move, { start: '2027-01-07T09:00:00+08:00', end: '2027-01-07T10:00:00+08:00' })
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('写入成功到列表读回新版本之间，旧值不覆盖落点也不能再排第二件', async () => {
+  const patch = vi.fn(() => ({ ...answer, overlaps: [] }))
+  fake({ ['PATCH ' + path]: patch })
+  const { update } = mount(move)
+  await screen.findByText('已改到 周四 11:30–12:00')
+  update(block)
+  expect(screen.getByText('正在保存')).toBeTruthy()
+  await click('放下')
+  expect(patch).toHaveBeenCalledOnce()
+  update(answer)
+  expect(screen.queryByText('正在保存')).toBeNull()
+})
