@@ -1,12 +1,13 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CreateApp, UpdateApp, type App as Integration } from '@ospa/contract'
 import { App } from './App'
 import { fake, me, now, other } from './fake'
 import { shanghai } from './dates'
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
   localStorage.clear()
   sessionStorage.clear()
   vi.restoreAllMocks()

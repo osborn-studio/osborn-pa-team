@@ -107,8 +107,8 @@ function First({ item, lookup, date, now, slot, remember }: {
       }}>完成</SaveButton>}
       {block && editable(block) && <button type="button" className="btn"
         onClick={() => setEditing(block)}>延长或改时间</button>}
-      {work && (later && 'assignee' in work ? <TaskButton task={work} label="改时间" className="btn" />
-        : <ScheduleButton item={work} className="btn" label="排时间" />)}
+      {work && (later && 'assignee' in work ? <TaskButton task={work} label="改时间" className="btn" withTitle />
+        : <ScheduleButton item={work} className="btn" withTitle />)}
       {quick && <SaveButton className="btn" busy={schedule.busy} busyText="正在排期"
         onClick={() => schedule.place(work, quick)}>排到 {range(quick.start, quick.end)}</SaveButton>}
     </div>
@@ -140,8 +140,8 @@ function TaskRow({ task, later, remember, draggable }: {
       </div>}
     </div>
     {done ? <Status kind="good">已完成</Status> : later
-      ? <TaskButton task={task} label="改时间" className="btn text" />
-      : <ScheduleButton item={task} label="排时间" />}
+      ? <TaskButton task={task} label="改时间" className="btn text" withTitle />
+      : <ScheduleButton item={task} withTitle />}
   </li>
 }
 
@@ -171,7 +171,7 @@ function Next({ tasks, goals, later, timed, finished, date, remember, draggable 
           <div className="t"><GoalButton goal={goal} /></div>
           <div className="m">{goalFacts(goal, date, true)}</div>
         </div>
-        <ScheduleButton item={goal} label="排时间" />
+        <ScheduleButton item={goal} withTitle />
       </li>)}
     </ul> : <Empty>
       <b>{timed ? timed + ' 件都排好时间了' : '没有要排的事'}</b>
@@ -401,7 +401,8 @@ function ResultRow({ result, visibility, days }: { result: KeyResult, visibility
         <span>关键结果，{value}</span>
       </div>
     </div>
-    {result.canEdit && <button type="button" className="btn" onClick={() => setEditing(true)}>更新</button>}
+    {result.canEdit && <button type="button" className="btn" aria-label={'更新：' + result.title}
+      onClick={() => setEditing(true)}>更新</button>}
     {editing && <CheckinForm result={result} visibility={visibility} close={() => setEditing(false)} />}
   </li>
 }
@@ -452,7 +453,7 @@ function Watch({ data, now, team }: WatchProps & { team?: ReturnType<typeof useL
         <div className="t">{project.title}</div>
         <div className="m"><Status kind="warn">{project.nextReview === data.date ? '项目今天该复盘' : '项目复盘已逾期'}</Status></div>
       </div>
-      <ReviewButton project={project} />
+      <ReviewButton project={project} withTitle />
     </li>)
   }
   const complete = objectives.data && !objectives.error && (!team || (team.data && !team.error))

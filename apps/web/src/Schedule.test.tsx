@@ -58,7 +58,7 @@ it('按按钮把任务排进日历，上海时间和重叠提示正确', async (
     },
   }, '#tasks')
   render(<App />)
-  await click('排时间')
+  await click('排时间：准备合同')
   expect(screen.getByText(/会写进飞书日历，截止日期不变/)).toBeTruthy()
   choose('别的时间')
   fill('哪天', date)
@@ -396,6 +396,57 @@ it('无关联安排改时间后用新版本撤回，删除前先询问', async (
   expect(within(question).getByText('「整理材料」会从日历里删除。删除后不能撤回。')).toBeTruthy()
   fireEvent.click(within(question).getByRole('button', { name: '删除安排' }))
   await waitFor(() => expect(remove).toHaveBeenCalledOnce())
+})
+
+it('改时间的响应丢失，紧邻版本已是同一时刻时自动补写，撤回恢复原时间', async () => {
+  const changes: UpdateBlock[] = []
+  const moved = when(date, '11:15', '12:15')
+  fake({
+    ['PATCH /api/blocks/' + own.id]: body => {
+      const patch = UpdateBlock.parse(body)
+      changes.push(patch)
+      if (changes.length === 1) throw new TypeError('Failed to fetch')
+      if (changes.length === 2) {
+        const current = { ...own, version: 2, start: new Date(moved.start).toISOString(), end: new Date(moved.end).toISOString() }
+        return Response.json({ error: { code: 'conflict', message: '已有更新', current } }, { status: 409 })
+      }
+      return { ...own, ...patch, version: patch.version + 1, overlaps: [] }
+    },
+  })
+  render(<Launcher block={own} />)
+  await click('新建')
+  fill('几点开始', '11:15')
+  await click('保存安排')
+  await screen.findByText(/网络连接失败/)
+  await click('保存安排')
+  await click('撤回')
+  await screen.findByText('已撤回')
+  const fields = { title: own.title, visibility: own.visibility, ...moved }
+  expect(changes).toEqual([
+    { ...fields, version: 1 }, { ...fields, version: 1 }, { ...fields, version: 2 }, { ...slot, version: 3 },
+  ])
+})
+
+it.each([
+  ['跨版本', 3, true, [1]],
+  ['无权限', 2, false, [1]],
+  ['再次冲突', 2, true, [1, 2]],
+] as const)('改安排后内容相同但%s，保留冲突窗口', async (_, version, canEdit, expected) => {
+  const versions: number[] = []
+  fake({
+    ['PATCH /api/blocks/' + own.id]: body => {
+      const change = UpdateBlock.parse(body)
+      versions.push(change.version)
+      const current = { ...own, canEdit, version: versions.length === 1 ? version : 3 }
+      return Response.json({ error: { code: 'conflict', message: '已有更新', current } }, { status: 409 })
+    },
+  })
+  render(<Launcher block={own} />)
+  await click('新建')
+  await click('保存安排')
+  const conflict = within(await screen.findByRole('dialog', { name: '保存冲突' }))
+  expect(conflict.getByText(canEdit ? '你的修改和最新版本没有差异。' : '你已没有权限修改这条记录。')).toBeTruthy()
+  expect(versions).toEqual(expected)
 })
 
 it('忙碌时间只显示时段，不显示姓名、来源、按钮或链接', async () => {

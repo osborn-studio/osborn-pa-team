@@ -121,7 +121,7 @@ it('分页列表在重新可见时更新，保留正在编辑的表单', async (
   fake({ 'GET /api/tasks': load }, '#tasks')
   render(<App />)
   await click(later.title)
-  fill('标题', '还没保存')
+  fill('任务名称', '还没保存')
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   expect(load).toHaveBeenCalledTimes(4)
   expect(screen.getByDisplayValue('还没保存')).toBeTruthy()
@@ -227,13 +227,19 @@ it('任务状态行显示已知归属和时间，改时间打开任务，不能�
   }
   expect(screen.getByText('已排 12 月 30 日 14:00')).toBeTruthy()
   expect(screen.getByText('周航负责')).toBeTruthy()
-  expect(screen.getAllByRole('button', { name: '排时间' })).toHaveLength(1)
-  await click('改时间')
+  expect(screen.getAllByText('排时间', { selector: 'button' })).toEqual([
+    screen.getByRole('button', { name: '排时间：' + task.title }),
+  ])
+  expect(screen.getAllByText('改时间', { selector: 'button' })).toEqual([
+    screen.getByRole('button', { name: '改时间：' + scheduled.title }),
+  ])
+  await click('改时间：' + scheduled.title)
   expect(within(screen.getByRole('dialog')).getByDisplayValue(scheduled.title)).toBeTruthy()
 })
 
-it.each(['tasks', 'goals'])('%s 通过排时间保存上海时间及关联编号，重叠时只提示段数', async path => {
+it.each(['tasks', 'goals'])('%s 通过排时间保存上海时间及关联编号，私人安排重叠时只提示忙碌', async path => {
   let saved: CreateBlock | undefined
+  const { id, ref, title } = path === 'tasks' ? task : goal
   const slot = { start: date + 'T10:00:00+08:00', end: date + 'T11:00:00+08:00' }
   const busy = { id: crypto.randomUUID(), owner: other, ...slot, busyOnly: true, allDay: false }
   fake({
@@ -243,18 +249,21 @@ it.each(['tasks', 'goals'])('%s 通过排时间保存上海时间及关联编号
       saved = CreateBlock.parse(body)
       return {
         id: crypto.randomUUID(), version: 1, createdAt: now, updatedAt: now, canEdit: true,
-        owner: self, title: saved.title, ...slot, status: 'planned', visibility: 'managers', task: null, goal: null,
+        owner: self, title: saved.title ?? title, ...slot, status: 'planned', visibility: 'managers',
+        task: path === 'tasks' ? { id, ref, title } : null, goal: path === 'goals' ? { id, ref, title } : null,
         source: 'app', sync: 'pending', busyOnly: false, allDay: false, url: null, overlaps: [busy],
       }
     },
   }, '#' + path)
   render(<App />)
-  await click('排时间')
-  fill('开始时间', date + 'T10:00')
-  fill('结束时间', date + 'T11:00')
-  await click('保存')
-  expect(await screen.findByText(/与另外 1 段安排重叠/)).toBeTruthy()
-  expect(saved).toMatchObject({ ...slot, visibility: 'managers', ...path === 'tasks' ? { taskId: task.id } : { goalId: goal.id } })
+  await click('排时间：' + title)
+  fireEvent.click(screen.getByRole('radio', { name: '别的时间' }))
+  fill('哪天', date)
+  fill('几点开始', '10:00')
+  fireEvent.click(screen.getByRole('radio', { name: '1 小时' }))
+  await click('排到今天 10:00–11:00')
+  expect(await screen.findByText('已排到今天 10:00–11:00，和「忙碌」时间重叠')).toBeTruthy()
+  expect(saved).toEqual({ ...slot, visibility: 'managers', ...path === 'tasks' ? { taskId: task.id } : { goalId: goal.id } })
 })
 
 it('勾掉的任务留在原位且可以取消完成，其他离开的行消失，换筛选后清除', async () => {
@@ -325,7 +334,7 @@ it.each(['tasks', 'goals'])('%s 恢复已放弃项，撤回使用返回的版本
   await screen.findByText(item.title)
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.queryByLabelText(/计划什么时候做/)).toBeNull()
-  await click('恢复')
+  await click('恢复：' + item.title)
   await waitFor(() => expect(screen.queryByText(item.title)).toBeNull())
   await click('撤回')
   await screen.findByText(item.title)
@@ -351,8 +360,9 @@ it('目标只分有内容的组，轻重缓急按约定排序，不能编辑时�
   expect(row.queryByRole('combobox')).toBeNull()
   expect(row.getByText('收件箱')).toBeTruthy()
   await click(later.title)
-  expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
-  await click('关闭')
+  const dialog = screen.getByRole('dialog', { name: later.title })
+  expect(screen.queryByRole('button', { name: '保存目标' })).toBeNull()
+  fireEvent.click(within(dialog.querySelector('footer')!).getByRole('button', { name: '关闭' }))
   await click('按轻重缓急')
   expect(groups()).toEqual(['重要且紧急 1', '重要不紧急 1'])
   expect(screen.queryByText(/这些时间还没有目标/)).toBeNull()
@@ -416,8 +426,9 @@ it('同事的目标和任务只显示可见内容和可用的勾选，空清单�
   expect(screen.queryAllByText('周航负责')).toHaveLength(0)
   expect(screen.getAllByRole('checkbox')).toHaveLength(1)
   await click(task.title)
-  expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
-  await click('关闭')
+  const dialog = screen.getByRole('dialog', { name: task.title })
+  expect(screen.queryByRole('button', { name: '保存任务' })).toBeNull()
+  fireEvent.click(within(dialog.querySelector('footer')!).getByRole('button', { name: '关闭' }))
   empty = true
   await act(async () => refresh())
   for (const name of ['任务', '目标']) {
@@ -499,7 +510,7 @@ it('编辑时刷新把目标移到别组，关闭表单后才换组', async () =
   fake({ 'GET /api/goals': () => list(item) }, '#goals')
   render(<App />)
   await click(goal.title)
-  fill('标题', '还没写完的内容')
+  fill('目标名称', '还没写完的内容')
   item = { ...goal, bucket: 'next_month', version: 2 }
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   expect(screen.getByDisplayValue('还没写完的内容')).toBeTruthy()

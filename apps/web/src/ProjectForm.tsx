@@ -42,11 +42,12 @@ function ReviewDate({ initial }: { initial?: string | null }) {
   </>
 }
 
-export function ReviewButton({ project }: { project: Project }) {
+export function ReviewButton({ project, withTitle }: { project: Project, withTitle?: boolean }) {
   const [open, setOpen] = useState(false)
   if (!project.canEdit) return null
   return <>
-    <button type="button" className="btn" onClick={() => setOpen(true)}>写复盘</button>
+    <button type="button" className="btn" aria-label={withTitle ? '写复盘：' + project.title : undefined}
+      onClick={() => setOpen(true)}>写复盘</button>
     {open && <FormEditor title="写复盘" submit="保存复盘" onClose={() => setOpen(false)}
       onSave={(form, save) => save('POST /api/projects/:id/reviews', {
         params: { id: project.id },

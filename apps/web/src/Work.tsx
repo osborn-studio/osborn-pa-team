@@ -10,14 +10,6 @@ import { DueStatus } from './status'
 import { Empty, Load, Notify, SaveButton, Segments, Status, useMe, useMobile, useWrite } from './ui'
 import { GoalButton, TaskButton } from './WorkForm'
 
-// DayView still imports these two names until the Today and Close changes land.
-export function TaskCheck({ task }: { task: Task }) {
-  return <DoneCheck target={task} />
-}
-export function Due({ item }: { item: Task | Goal, date?: string }) {
-  return <DueStatus item={item} />
-}
-
 const tabs = { okr: 'OKR', goals: '目标', tasks: '任务', projects: '项目' }
 export function GoalTabs({ current }: { current: keyof typeof tabs }) {
   return <nav className="tabs goals-tabs" aria-label="目标的几种看法">
@@ -112,7 +104,8 @@ function useCheckFocus(item: Work) {
 function Restore({ item }: { item: Work }) {
   const { restore, busy, feedback } = useStatus()
   return <>
-    <SaveButton className="btn" busy={busy} onClick={() => restore(item)}>恢复</SaveButton>
+    <SaveButton className="btn" busy={busy} aria-label={busy ? undefined : '恢复：' + item.title}
+      onClick={() => restore(item)}>恢复</SaveButton>
     {feedback}
   </>
 }
@@ -176,8 +169,8 @@ function TaskRow({ task: t, view }: { task: Task, view: TaskView }) {
     </div>
     {cancelled && t.canEdit && <div className="acts"><Restore item={t} /></div>}
     {canSchedule && <div className="acts">{t.nextBlockAt
-      ? <TaskButton task={t} label="改时间" className="btn" />
-      : <ScheduleButton item={t} label="排时间" className="btn" />}</div>}
+      ? <TaskButton task={t} label="改时间" className="btn" withTitle />
+      : <ScheduleButton item={t} className="btn" withTitle />}</div>}
   </li>
 }
 
@@ -314,7 +307,7 @@ function GoalRow({ goal: g, view, moves }: {
         {g.status === 'done' && <Status kind="good">已完成</Status>}
         {g.status === 'cancelled' && <span>已放弃</span>}
         {editable && own && (view === 'time' || view === 'priority') &&
-          <ScheduleButton item={g} className="btn text" label="排时间" />}
+          <ScheduleButton item={g} withTitle />}
       </div>
       {feedback}
     </div>

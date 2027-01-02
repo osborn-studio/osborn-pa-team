@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Block, Goal, Link, Task, Today } from '@ospa/contract'
 import { App } from './App'
-import { today } from './dates'
+import { addDays, today } from './dates'
 import { fake, list, me, now, other, self } from './fake'
 
 afterEach(() => {
@@ -29,14 +29,17 @@ const busy = { id: crypto.randomUUID(), owner: other, ...slot, busyOnly: true, a
 
 it('今日刷新移除到期任务时保留编辑器，关闭后显示新列表', async () => {
   vi.useFakeTimers()
+  vi.setSystemTime(date + 'T09:00:00+08:00')
   let dueTasks = [task]
-  const load = vi.fn(() => ({ date, goals: [], blocks: [], focus: null, dueTasks, reviews: [], freeSlots: [] }))
+  const load = vi.fn((_: unknown, url: URL) => ({
+    ...empty, date: url.searchParams.get('date') ?? date, dueTasks,
+  }))
   fake({ 'GET /api/today': load })
   await act(async () => { render(<App />) })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: task.title })) })
   dueTasks = []
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-  expect(load).toHaveBeenCalledTimes(2)
+  expect(load.mock.calls.map(([, url]) => url.search)).toEqual(['', '?date=' + date, '?date=' + addDays(date, 1), ''])
   expect(screen.getByDisplayValue(task.title)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '关闭' }))
   expect(screen.queryByRole('button', { name: task.title })).toBeNull()
@@ -121,6 +124,13 @@ it('已完成的关联任务和飞书日程不占首位，空状态可以看目�
   expect(screen.queryByText('完成')).toBeNull()
 })
 
+it('首项和列表的排时间按钮读出各自的任务或目标名称', async () => {
+  await show({ dueTasks: [late, due], goals: [goal] })
+  for (const item of [late, due, goal]) {
+    expect(screen.getByRole('button', { name: '排时间：' + item.title }).textContent).toBe('排时间')
+  }
+})
+
 it('进行中显示目标、进度和剩余时间，今天排过的任务不重复，跨天的任务可改时间', async () => {
   const later = { ...task, ref: 'T-3', id: crypto.randomUUID(), title: '反馈意见', dueDate: day,
     nextBlockAt: '2027-01-06T01:00:00Z' }
@@ -136,14 +146,16 @@ it('进行中显示目标、进度和剩余时间，今天排过的任务不重�
   expect(screen.queryByRole('button', { name: late.title })).toBeNull()
   expect(screen.queryByRole('button', { name: due.title })).toBeNull()
   expect(screen.getByText('已排到明天 9:00')).toBeTruthy()
-  await click('改时间')
+  await click('改时间：' + later.title)
   expect(screen.getByDisplayValue(later.title)).toBeTruthy()
   await click('关闭')
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
   expect(first.textContent).toContain('还剩 1 小时 9 分钟')
   expect(screen.getByText('10:21')).toBeTruthy()
   await click('延长或改时间')
-  expect(screen.getByDisplayValue(running.title)).toBeTruthy()
+  const editor = within(screen.getByRole('dialog', { name: running.title }))
+  expect(editor.getByRole('button', { name: '保存时间' })).toBeTruthy()
+  expect(editor.getByRole('link', { name: '任务 · ' + due.title })).toBeTruthy()
 })
 
 it('首项所属目标不重复，切换首项后回到然后做', async () => {
@@ -439,7 +451,7 @@ it('只列自己有风险、偏离或整两周没更新的关键结果，可直�
   expect(screen.getByText('有风险')).toBeTruthy()
   expect(screen.getByText('已偏离')).toBeTruthy()
   expect(screen.queryByText(/正常进度|他的进度/)).toBeNull()
-  fireEvent.click(screen.getAllByRole('button', { name: '更新' })[0]!)
+  await click('更新：逾期跟进')
   expect(screen.getByRole('dialog', { name: '更新关键结果' })).toBeTruthy()
 })
 
@@ -596,13 +608,16 @@ it('刷新失败后不把旧的空列表当成最新安排', async () => {
 })
 
 it('轮询失败时编辑器保持打开，保留改过的标题', async () => {
-  const load = vi.fn().mockReturnValueOnce({ ...empty, dueTasks: [due] }).mockRejectedValue(new Error('连接中断'))
+  const load = vi.fn().mockReturnValueOnce({ ...empty, dueTasks: [due] })
+    .mockReturnValueOnce(empty).mockReturnValueOnce({ ...empty, date: addDays(day, 1) })
+    .mockRejectedValue(new Error('连接中断'))
   await show({}, { 'GET /api/today': load })
   await click(due.title)
   const title = screen.getByDisplayValue(due.title)
   fireEvent.change(title, { target: { value: '准备合同终稿' } })
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-  expect(load).toHaveBeenCalledTimes(2)
+  expect(load.mock.calls.map(([, url]) => url.search)).toEqual(['', '?date=' + day, '?date=' + addDays(day, 1), ''])
+  expect(screen.getByRole('alert').textContent).toContain('连接中断')
   expect(within(screen.getByRole('dialog')).getByDisplayValue('准备合同终稿')).toBe(title)
 })
 
@@ -616,7 +631,7 @@ it('到期的项目能从留意打开复盘表单', async () => {
     reasons: { deadline: 0, staleReview: 0, stakeholders: 0, cooldown: 0 },
   }] })
   expect(screen.getByText('项目今天该复盘')).toBeTruthy()
-  await click('写复盘')
+  await click('写复盘：签约')
   expect(screen.getByRole('dialog').textContent).toContain('签约')
 })
 

@@ -5,7 +5,7 @@ import {
 import { createPortal, flushSync } from 'react-dom'
 import type { Endpoints, Me, Person, Visibility } from '@ospa/contract'
 import { useLoad, message, refresh, request, RequestError, type Write, type WriteOptions } from './api'
-import { Conflict, type Comparison } from './Conflict'
+import { changedFields, Conflict, type Comparison } from './Conflict'
 import { Icon } from './icons'
 
 export const Account = createContext<Me | null>(null)
@@ -62,11 +62,25 @@ function Toast({ notice, setNotice }: {
 }) {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
+  const toast = useRef<HTMLDivElement>(null)
+  const previous = useRef<HTMLElement | null>(null)
   const paused = hovered || focused || notice.busy
   const remaining = useRef(0)
+  useLayoutEffect(() => {
+    if (!focused || notice.busy || toast.current?.contains(document.activeElement)) return
+    setFocused(false)
+    if (notice.undo || document.activeElement !== document.body) return
+    const control = previous.current
+    if (control?.isConnected && !control.closest('[hidden], [inert], :disabled')) control.focus()
+    if (document.activeElement !== document.body) return
+    const heading = document.querySelector('h1')
+    if (heading) {
+      heading.tabIndex = -1
+      heading.focus()
+    }
+  }, [notice, focused])
   useEffect(() => {
     remaining.current = 10_000
-    if (!notice.undo) setFocused(false)
   }, [notice])
   useEffect(() => {
     if (paused) return
@@ -92,9 +106,17 @@ function Toast({ notice, setNotice }: {
     setNotice(old => old === pending ? result : old)
   }
 
-  return <div role="status" className="toast"
+  return <div role="status" className="toast" ref={toast}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
-    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+    onFocus={event => {
+      previous.current = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null
+      setFocused(true)
+    }}
+    onBlur={event => {
+      // 禁用正在撤回的按钮时，浏览器可能先把焦点移到 body。
+      if (event.target.matches(':disabled') && (!event.relatedTarget || event.relatedTarget === document.body)) return
+      setFocused(false)
+    }}>
     <span>{notice.text}</span>
     {notice.undo && <SaveButton className="btn small" busy={!!notice.busy} busyText="正在撤回"
       onClick={undo}>{notice.retry ? '重试' : '撤回'}</SaveButton>}
@@ -376,6 +398,21 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
   </dialog>, document.body)
 }
 
+export async function writeWithRetry<R extends Write>(route: R, options: WriteOptions<R>, key?: string) {
+  try {
+    return await request(route, options, undefined, key)
+  } catch (error) {
+    const current = error instanceof RequestError && error.detail.code === 'conflict' && error.detail.current
+    if (!current || !current.canEdit || !route.startsWith('PATCH ') || !('body' in options)) throw error
+    const mine = options.body as Comparison['mine']
+    if (typeof mine.version !== 'number' || current.version !== mine.version + 1 || changedFields(current, mine).length) {
+      throw error
+    }
+    // 上一次已写入但响应丢失。只补写一次，让撤回仍使用最初的记录。
+    return request(route, { ...options, body: { ...mine, version: current.version } }, undefined, crypto.randomUUID())
+  }
+}
+
 type Save = <R extends Write>(
   route: R, options: WriteOptions<R>, result: string | undefined,
   after?: (response: Endpoints[R]['response'], replaced?: Comparison['current']) => void,
@@ -412,7 +449,7 @@ export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormEl
     setError(undefined)
     setConflict(undefined)
     try {
-      const response = await request(route, options, undefined, previous.current.key)
+      const response = await writeWithRetry(route, options, previous.current.key)
       previous.current.input = ''
       if (result && response && 'overlaps' in response && response.overlaps.length) {
         result += '，与另外 ' + response.overlaps.length + ' 段安排重叠'

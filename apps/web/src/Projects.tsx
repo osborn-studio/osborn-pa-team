@@ -47,7 +47,7 @@ function ProjectRow({ project: p }: { project: Project }) {
           : p.lifecycle !== 'active' && <span>{lifecycle[p.lifecycle]}</span>}
       </div>
     </div>
-    {p.canEdit && <div className="acts"><ReviewButton project={p} /></div>}
+    {p.canEdit && <div className="acts"><ReviewButton project={p} withTitle /></div>}
   </li>
 }
 

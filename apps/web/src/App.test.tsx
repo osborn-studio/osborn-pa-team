@@ -80,8 +80,8 @@ it.each([599_999, 600_000])('登录前的安排链接只保留十分钟（%i 毫
   fake({ 'GET /api/blocks': () => list(first, entry) }, '')
   await act(async () => { render(<App />) })
   if (elapsed < 600_000) {
-    const dialog = within(screen.getByRole('dialog', { name: '编辑安排' }))
-    expect(dialog.getByRole<HTMLInputElement>('textbox', { name: '标题' }).value).toBe(entry.title)
+    const dialog = within(screen.getByRole('dialog', { name: entry.title }))
+    expect(dialog.getByRole<HTMLInputElement>('textbox', { name: '安排名称' }).value).toBe(entry.title)
     expect(location.search + location.hash).toBe('#cal')
   } else {
     expect(screen.getByRole('heading', { name: '今天的安排' })).toBeTruthy()

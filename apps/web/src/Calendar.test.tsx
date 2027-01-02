@@ -7,9 +7,10 @@ import { addDays, monday, monthDay, today, weekday } from './dates'
 import { fake, list, me, now, other, self } from './fake'
 import { Account } from './ui'
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.useRealTimers()
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -195,7 +196,7 @@ it('右键和中键不新建，移到已有安排时隐藏预览，点击只打�
   fireEvent.pointerOver(block, { ...mouse, clientY: 60 })
   expect(screen.queryByText('09:00–09:30')).toBeNull()
   fireEvent.click(within(block).getByText('10:00–11:00'))
-  expect(screen.getByRole('dialog', { name: '编辑安排' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: own.title })).toBeTruthy()
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
 })
 
@@ -264,7 +265,7 @@ it('从飞书链接定位上海日期并只打开一次，保留其他参数', a
   fake({ 'GET /api/blocks': load }, '?org=ax&block=' + own.id + '#cal')
   render(<App />)
   expect(await screen.findByRole('region', { name: '日历' })).toBeTruthy()
-  await screen.findByRole('dialog', { name: '编辑安排' })
+  await screen.findByRole('dialog', { name: own.title })
   expect(location.search).toBe('?org=ax')
   expect(columns()[0]?.dataset.day).toBe(day)
   await click('关闭')
@@ -299,7 +300,7 @@ it.each(['blocks', 'tasks', 'goals', 'today'])('飞书链接跨周等 %s 读完�
   expect(column).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
   await act(async () => { finish() })
-  expect(screen.getByRole('dialog', { name: '编辑安排' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: block.title })).toBeTruthy()
   expect(within(column).getByRole('button', { name: /^整理材料/ })).toBeTruthy()
   expect(screen.getByRole('button', { name: '排期 准备合同' })).toBeTruthy()
   expect(screen.getByText('目标都完成了。')).toBeTruthy()
@@ -325,11 +326,12 @@ it.each(['滚动', '换天', '打开其他安排'])('飞书链接读取期间%s�
   if (action === '换天') await click('下一天')
   if (action === '打开其他安排') {
     await click(/^出差/)
-    await click('关闭')
+    const dialog = screen.getByRole('dialog', { name: imported.title })
+    fireEvent.click(within(dialog.querySelector('footer')!).getByRole('button', { name: '关闭' }))
   }
   await act(async () => { finish() })
   expect(screen.getByText('没有读到目标')).toBeTruthy()
-  expect(!!screen.queryByRole('dialog', { name: '编辑安排' })).toBe(action === '滚动')
+  expect(!!screen.queryByRole('dialog', { name: own.title })).toBe(action === '滚动')
 })
 
 it('日历和任务读取失败，飞书链接仍等今日议程返回后再打开', async () => {
@@ -347,7 +349,7 @@ it('日历和任务读取失败，飞书链接仍等今日议程返回后再打�
   expect(screen.getByText('没有读到日历安排')).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
   await act(async () => { finish() })
-  expect(screen.getByRole('dialog', { name: '编辑安排' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: own.title })).toBeTruthy()
 })
 
 it('周末全天日程逐日堆叠，结束日不占位，小时列只放定时安排', async () => {
@@ -476,11 +478,14 @@ it.each(['#cal', '#today'])('%s 仅在可见时每分钟刷新，保留加载中
   let finish: () => void
   const hold = new Promise<void>(resolve => { finish = resolve })
   const load = vi.fn().mockResolvedValueOnce([own]).mockImplementation(async () => { await hold; return [] })
+  const editorReads: string[] = []
   fake({
     'GET /api/blocks': async () => list(...await load()),
-    'GET /api/today': async () => ({
-      date, blocks: path === '#today' ? await load() : [], goals: [], focus: null, dueTasks: [], reviews: [], freeSlots: [],
-    }),
+    'GET /api/today': async (_, url) => {
+      if (url.search) editorReads.push(url.search)
+      const blocks = path === '#today' && !url.search ? await load() : []
+      return { date, blocks, goals: [], focus: null, dueTasks: [], reviews: [], freeSlots: [] }
+    },
   }, path)
   await act(async () => { render(<App />) })
   const button = screen.getByRole('button', { name: /^整理材料/ })
@@ -491,12 +496,15 @@ it.each(['#cal', '#today'])('%s 仅在可见时每分钟刷新，保留加载中
   expect(screen.queryByText('正在读取')).toBeNull()
   expect(button.isConnected).toBe(true)
   fireEvent.click(button)
-  fireEvent.change(screen.getByLabelText('标题'), { target: { value: '正在改' } })
+  const editor = within(screen.getByRole('dialog', { name: own.title }))
+  const title = editor.getByLabelText('安排名称')
+  fireEvent.change(title, { target: { value: '正在改' } })
   await act(async () => { finish() })
   await advance()
   expect(load).toHaveBeenCalledTimes(3)
-  expect(screen.getByDisplayValue('正在改')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+  expect(editorReads).toEqual(['?date=' + date])
+  expect(screen.getByDisplayValue('正在改')).toBe(title)
+  fireEvent.click(editor.getByRole('button', { name: '关闭' }))
   fireEvent.click(screen.getByRole('button', { name: '放弃修改' }))
   expect(button.isConnected).toBe(false)
   visibility.mockReturnValue('hidden')
@@ -684,7 +692,8 @@ it('日历支持拖入待办和移动已有安排，飞书日程保持只读', a
   await click(/^外部会议/)
   expect(within(screen.getByRole('dialog')).getByText(/飞书日程/)).toBeTruthy()
   expect(screen.queryByRole('link', { name: '在飞书中修改' })).toBeNull()
-  expect(screen.queryByText('保存')).toBeNull()
+  expect(screen.queryByText('保存安排')).toBeNull()
+  expect(screen.getByRole('dialog').querySelector('form')).toBeNull()
 })
 
 it('未找到的飞书安排只提示一次，无效参数直接忽略', async () => {

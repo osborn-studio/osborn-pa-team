@@ -422,10 +422,10 @@ it.each(['移动', '取消'])('从任务中%s最近一段排期，撤回按新�
     ? { start: upcoming.start, end: upcoming.end } : { status: 'planned' }) })
 })
 
-it('任务已保存但响应丢失，重试遇到没有差异的冲突，点保存后只改一次时间', async () => {
+it.each([2, 3])('任务已保存但响应丢失，无差异的版本 %i 仅在紧邻时自动重试，只改一次时间', async latest => {
   const versions: number[] = []
   const moves: UpdateBlock[] = []
-  const current = { ...scheduled, title: '补充合同', version: 2 }
+  const current = { ...scheduled, title: '补充合同', version: latest }
   fake({
     'GET /api/blocks': () => list(upcoming),
     ['PATCH /api/tasks/' + task.id]: body => {
@@ -435,7 +435,7 @@ it('任务已保存但响应丢失，重试遇到没有差异的冲突，点保�
       if (version !== current.version) return Response.json({
         error: { code: 'conflict', message: '已有更新', current },
       }, { status: 409 })
-      return { ...current, version: 3 }
+      return { ...current, version: latest + 1 }
     },
     ['PATCH /api/blocks/' + upcoming.id]: body => {
       const move = UpdateBlock.parse(body)
@@ -449,13 +449,16 @@ it('任务已保存但响应丢失，重试遇到没有差异的冲突，点保�
   fireEvent.click(await screen.findByRole('radio', { name: '1 小时' }))
   await click('保存任务')
   await screen.findByText(/任务没有保存/)
-  await click('保存任务')
-  const conflict = within(await screen.findByRole('dialog', { name: '保存冲突' }))
-  expect(conflict.getByText('你的修改和最新版本没有差异。')).toBeTruthy()
   expect(moves).toHaveLength(0)
-  fireEvent.click(conflict.getByRole('button', { name: '保存' }))
+  await click('保存任务')
+  if (latest === 3) {
+    const conflict = within(await screen.findByRole('dialog', { name: '保存冲突' }))
+    expect(conflict.getByText('你的修改和最新版本没有差异。')).toBeTruthy()
+    expect(moves).toHaveLength(0)
+    fireEvent.click(conflict.getByRole('button', { name: '保存' }))
+  }
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(versions).toEqual([1, 1, 2])
+  expect(versions).toEqual([1, 1, latest])
   expect(moves).toHaveLength(1)
   expect(moves[0]).toMatchObject({ version: 3, start: upcoming.start, end: at('11:00') })
 })

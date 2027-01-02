@@ -53,7 +53,9 @@ function ResultDetail({ result, edit }: { result: KeyResult, edit: () => void })
   return <div className="goals-details">
     <header className="sh">
       <b>{result.ref} · 关联的目标和任务</b>
-      {result.canEdit && <div className="actions"><button className="btn text" onClick={edit}>编辑关键结果</button></div>}
+      {result.canEdit && <div className="actions">
+        <button className="btn text" aria-label={'编辑关键结果：' + result.title} onClick={edit}>编辑关键结果</button>
+      </div>}
     </header>
     <Load state={goals} what="目标" />
     <Load state={tasks} what="任务" />
@@ -90,7 +92,8 @@ function ResultDetail({ result, edit }: { result: KeyResult, edit: () => void })
         {c.note && <p>{c.note}</p>}
       </div>
     </li>)}</ul>
-    {records && records.length > 10 && !showAll && <button className="btn text" onClick={() => setShowAll(true)}>看全部</button>}
+    {records && records.length > 10 && !showAll && <button className="btn text" aria-label={'看全部：' + result.title}
+      onClick={() => setShowAll(true)}>看全部</button>}
   </div>
 }
 
@@ -99,7 +102,7 @@ function Reminder({ result, days }: { result: KeyResult, days: number }) {
   const [status, setStatus] = useState('')
   const text = result.owner.name + '，关键结果「' + result.title + '」已有 ' + days + ' 天没更新，请更新一下进展和信心。'
   return <>
-    <button className="btn text" onClick={() => { setStatus(''); setOpen(true) }}>提醒</button>
+    <button className="btn text" aria-label={'提醒：' + result.title} onClick={() => { setStatus(''); setOpen(true) }}>提醒</button>
     {open && <Dialog title="提醒负责人" onClose={() => setOpen(false)}>
       <p>复制这段话，发给{result.owner.name}。</p>
       <textarea readOnly aria-label="提醒内容" value={text} onFocus={e => e.currentTarget.select()} />
@@ -143,6 +146,7 @@ function ResultRow({ result: k, objective, now }: { result: KeyResult, objective
   const [checkin, setCheckin] = useState<KeyResult>()
   const days = daysSinceUpdate(k, now)
   const percent = Math.round(k.progress * 100)
+  const toggle = expanded ? '收起' : '查看'
   return <li className="li goals-result">
     <div className="bd">
       <div className="t">
@@ -169,8 +173,9 @@ function ResultRow({ result: k, objective, now }: { result: KeyResult, objective
       </div>
       <span>{percent}%</span>
     </div>}
-    {k.canEdit ? <button className="btn" onClick={() => setCheckin(k)}>更新</button>
-      : <button className="btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看'}</button>}
+    {k.canEdit ? <button className="btn" aria-label={'更新：' + k.title} onClick={() => setCheckin(k)}>更新</button>
+      : <button className="btn" aria-label={toggle + '：' + k.title} aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{toggle}</button>}
     {expanded && <ResultDetail result={k} edit={() => setEditing(k)} />}
     {editing && <ResultForm initial={editing} objective={objective} close={() => setEditing(undefined)} />}
     {checkin && <CheckinForm result={checkin} visibility={objective.visibility} close={() => setCheckin(undefined)} />}
@@ -189,8 +194,8 @@ function ObjectiveCard({ objective: o, compact, limit, now }: {
       <Heading>{o.title}</Heading>
       <span className="n meta">{o.progress === null ? '还没有关键结果' : '完成 ' + Math.round(o.progress * 100) + '%'}</span>
       {o.canEdit && <div className="actions">
-        <button className="btn text small" onClick={() => setAdding(true)}>加关键结果</button>
-        <button className="btn text small" onClick={() => setEditing(o)}>编辑 OKR</button>
+        <button className="btn text small" aria-label={'加关键结果：' + o.title} onClick={() => setAdding(true)}>加关键结果</button>
+        <button className="btn text small" aria-label={'编辑 OKR：' + o.title} onClick={() => setEditing(o)}>编辑 OKR</button>
       </div>}
     </header>
     <p className="meta actions">
@@ -221,7 +226,8 @@ function DroppedRow({ objective }: { objective: Objective }) {
   }
   return <li className="li">
     <div className="bd"><div className="t">{objective.title}</div>{feedback}</div>
-    {objective.canEdit && <SaveButton className="btn" busy={busy} onClick={restore}>恢复</SaveButton>}
+    {objective.canEdit && <SaveButton className="btn" busy={busy} aria-label={busy ? undefined : '恢复：' + objective.title}
+      onClick={restore}>恢复</SaveButton>}
   </li>
 }
 

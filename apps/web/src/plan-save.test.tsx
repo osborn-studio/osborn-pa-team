@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Block, Goal, Task } from '@ospa/contract'
 import * as api from './api'
+import { today } from './dates'
 import type { Source, Target } from './drag'
 import { fake, now, self } from './fake'
 import { usePlacement } from './plan-save'
@@ -143,8 +144,9 @@ it('保留最新的放弃移动并重新读取，保留我的则用最新版本�
   window.addEventListener('data-changed', refresh, { once: true })
   const { placed } = mount(move)
   const dialog = within(await screen.findByRole('dialog', { name: '保存冲突' }))
-  expect(dialog.getByText('2027-01-07 09:15')).toBeTruthy()
-  expect(dialog.getByText('2027-01-07 11:30')).toBeTruthy()
+  const date = today().startsWith('2027-') ? '1 月 7 日，周四' : '2027 年 1 月 7 日，周四'
+  expect(dialog.getByText(date + ' 09:15')).toBeTruthy()
+  expect(dialog.getByText(date + ' 11:30')).toBeTruthy()
   expect(screen.queryByTestId('pending')).toBeNull()
   await click('保留最新的')
   expect(refresh).toHaveBeenCalledOnce()

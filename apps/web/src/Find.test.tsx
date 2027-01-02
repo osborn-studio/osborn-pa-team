@@ -245,7 +245,7 @@ it.each(['o-1', objective.id])('用编号或 UUID %s 查所有人的跨周期 OK
   history.pushState(null, '', '#okr/' + id)
   render(<Record page="okr" id={id} />)
   const panel = within(await screen.findByRole('dialog', { name: objective.title }))
-  expect(panel.queryByRole('button', { name: '保存' })).toBeNull()
+  expect(panel.queryByRole('button', { name: '保存 OKR' })).toBeNull()
   expect(panel.getByText(/2026 Q4/)).toBeTruthy()
   expect(panel.getByText(/没有记录/)).toBeTruthy()
   fireEvent.click(panel.getByRole('button', { name: '关闭' }))
@@ -272,8 +272,7 @@ it('只读 OKR 按周期显示各项关键结果的进度和信心', async () =>
   expect(panel.getByText(/2027 全年/)).toBeTruthy()
   const results = within(panel.getByRole('list', { name: '关键结果' }))
   expect(results.getAllByRole('listitem').map(li => li.textContent)).toEqual([
-    expect.stringMatching(/通过率.*43%.*有风险/), expect.stringMatching(/完成试点.*已完成.*进展正常/),
-    expect.stringMatching(/完成复盘.*未完成.*已偏离/), expect.stringMatching(/整理清单.*0%.*进展正常/),
+    '通过率43% · 有风险', '完成试点已完成 · 正常', '完成复盘未完成 · 已偏离', '整理清单0% · 正常',
   ])
 })
 

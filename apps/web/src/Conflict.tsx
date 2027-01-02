@@ -1,5 +1,5 @@
 import type { ApiError } from '@ospa/contract'
-import { buckets, quadrants, shanghai } from './dates'
+import { buckets, monthDay, quadrants, shanghai, today, weekday } from './dates'
 
 export type Comparison = {
   current: NonNullable<ApiError['error']['current']>
@@ -47,6 +47,20 @@ function same(key: string, latest: unknown, mine: unknown) {
   return latest === (key === 'title' ? String(mine).trim() : mine)
 }
 
+function latest(current: Comparison['current'], key: string) {
+  return (current as Record<string, unknown>)[key.replace(/Id(s?)$/, '$1')]
+}
+
+export function changedFields(current: Comparison['current'], mine: Comparison['mine']) {
+  return Object.keys(mine).filter(key =>
+    key !== 'version' && mine[key] !== undefined && !same(key, latest(current, key), mine[key]))
+}
+
+function fullDate(date: string) {
+  const year = date.slice(0, 4)
+  return (year === today().slice(0, 4) ? '' : year + ' 年 ') + monthDay(date) + '，' + weekday(date)
+}
+
 function display(key: string, value: unknown, labels: Map<string, string>): string {
   if (value == null || value === '') return '未填写'
   if (Array.isArray(value)) return value.map(v => display(key, v, labels)).join('、') || '没有记录'
@@ -54,12 +68,16 @@ function display(key: string, value: unknown, labels: Map<string, string>): stri
     const v = value as Record<string, unknown>
     if ('label' in v) {
       const sentiment = display('sentiment', v.sentiment, labels)
-      return [v.label, v.influence, sentiment, v.nextTouchpoint ?? '未填写'].join(' · ')
+      return [v.label, v.influence, sentiment, display('nextTouchpoint', v.nextTouchpoint, labels)].join(' · ')
     }
     return String(v.name ?? v.title)
   }
   if (/Ids?$/.test(key)) return labels.get(String(value)) ?? '没有读到名称'
-  if (key === 'start' || key === 'end') return shanghai(String(value)).replace('T', ' ')
+  if (key === 'start' || key === 'end') {
+    const local = shanghai(String(value))
+    return fullDate(local.slice(0, 10)) + ' ' + local.slice(11)
+  }
+  if (key === 'dueDate' || key === 'nextReview' || key === 'nextTouchpoint') return fullDate(String(value))
   if (key === 'metric' && value === 'done') return '是否完成'
   if (key === 'attention' && value === 'active') return '重点推进'
   if (['note', 'title', 'outcome', 'unit', 'importanceReason', 'urgencyReason', 'pinReason'].includes(key)) return String(value)
@@ -71,10 +89,9 @@ export function Conflict({ current, mine, mineLabel = '之后', labels, deleting
     <p>你已没有权限修改这条记录。</p>
     <button type="button" className="btn" onClick={reload}>保留最新的</button>
   </>
-  const latest = (key: string) => (current as Record<string, unknown>)[key.replace(/Id(s?)$/, '$1')]
   const fields = deleting
-    ? ['title', 'note', 'status', 'start', 'end'].filter(key => latest(key))
-    : Object.keys(mine).filter(key => key !== 'version' && mine[key] !== undefined && !same(key, latest(key), mine[key]))
+    ? ['title', 'note', 'status', 'start', 'end'].filter(key => latest(current, key))
+    : changedFields(current, mine)
   const changed = fields.length > 0
   return <>
     {changed ? <>
@@ -83,7 +100,7 @@ export function Conflict({ current, mine, mineLabel = '之后', labels, deleting
         <thead><tr><th scope="col">字段</th><th scope="col">现在</th><th scope="col">{mineLabel}</th></tr></thead>
         <tbody>{fields.map(key => <tr key={key}>
           <th scope="row">{names[key]}</th>
-          <td>{display(key, latest(key), labels)}</td>
+          <td>{display(key, latest(current, key), labels)}</td>
           <td>{deleting ? '删除' : display(key, mine[key], labels)}</td>
         </tr>)}</tbody>
       </table>

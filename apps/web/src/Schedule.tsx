@@ -8,7 +8,7 @@ import { DoneCheck, useLinked, useStatus } from './done'
 import { Icon } from './icons'
 import { hour } from './lanes'
 import { DueStatus } from './status'
-import { Chips, Dialog, Load, Notify, SaveButton, Status, useMe, useNow, useWrite } from './ui'
+import { Chips, Dialog, Load, Notify, SaveButton, Status, useMe, useNow, useWrite, writeWithRetry } from './ui'
 
 export type Work = Goal | Task
 export type VisibleBlock = Extract<Block, { busyOnly: false }>
@@ -383,7 +383,7 @@ function useTaskPatch(close: () => void) {
     setConflict(undefined)
     setBusy(true)
     try {
-      const saved = await request('PATCH /api/tasks/:id', { params: { id }, body })
+      const saved = await writeWithRetry('PATCH /api/tasks/:id', { params: { id }, body })
       next(saved)
     } catch (error) {
       const current = error instanceof RequestError && error.detail.code === 'conflict' && error.detail.current
@@ -611,14 +611,15 @@ export function ScheduleDialog({ item, block, slot, close }: Appointment & { clo
   return editable(block) ? <EditBlock block={block} close={close} /> : <BlockFacts block={block} close={close} />
 }
 
-export function ScheduleButton({ item, slot, label = '排时间', className = 'btn text' }:
-  { item?: Work, slot?: FreeSlot, label?: string, className?: string }) {
+export function ScheduleButton({ item, slot, label = '排时间', className = 'btn text', withTitle }:
+  { item?: Work, slot?: FreeSlot, label?: string, className?: string, withTitle?: boolean }) {
   const [draft, setDraft] = useState<Appointment>()
   const { save, busy, feedback } = useWrite()
   const notify = useContext(Notify)
   const close = () => setDraft(undefined)
   return <>
-    <SaveButton className={className} busy={busy} busyText="正在排期" onClick={() => item && slot
+    <SaveButton className={className} busy={busy} busyText="正在排期"
+      aria-label={withTitle && item && !busy ? label + '：' + item.title : undefined} onClick={() => item && slot
       ? save('POST /api/blocks', { body: { ...slot, ...link(item) } }, undefined,
         answer => notify(scheduled('已排到', slot, answer)))
       : setDraft({ item, slot })}>{label}</SaveButton>

@@ -12,11 +12,12 @@ function advance(ms: number) {
   act(() => { vi.advanceTimersByTime(ms) })
 }
 
-function Notices({ undo }: { undo: () => Promise<void> }) {
+function Notices({ undo, hidden, disabled }: { undo: () => Promise<void>, hidden?: boolean, disabled?: boolean }) {
   const { notify, toast } = useNotice()
   return <>
+    <h1>今日</h1>
     <button onClick={() => notify('已完成', undo)}>完成任务</button>
-    <button onClick={() => notify('已保存')}>保存任务</button>
+    {!hidden && <button disabled={disabled} onClick={() => notify('已保存')}>保存任务</button>}
     {toast}
   </>
 }
@@ -24,6 +25,58 @@ function Notices({ undo }: { undo: () => Promise<void> }) {
 function click(name: string) {
   fireEvent.click(screen.getByRole('button', { name }))
 }
+
+function focus(name: string) {
+  const button = screen.getByRole('button', { name })
+  act(() => button.focus())
+  return button
+}
+
+it('从另一个控件进入提示，键盘撤回后回到刚才的控件', async () => {
+  render(<Notices undo={async () => {}} />)
+  click('完成任务')
+  const previous = focus('保存任务')
+  focus('撤回')
+  await act(async () => click('撤回'))
+  expect(screen.getByRole('status').textContent).toBe('已撤回')
+  expect(document.activeElement).toBe(previous)
+})
+
+it.each(['移除', '禁用'])('原控件被%s时撤回后聚焦页面标题，不加入 Tab 顺序', async state => {
+  const undo = async () => {}
+  const { rerender } = render(<Notices undo={undo} />)
+  click('完成任务')
+  focus('保存任务')
+  focus('撤回')
+  rerender(<Notices undo={undo} hidden={state === '移除'} disabled={state === '禁用'} />)
+  await act(async () => click('撤回'))
+  const title = screen.getByRole('heading', { level: 1 })
+  expect(document.activeElement).toBe(title)
+  expect(title.getAttribute('tabindex')).toBe('-1')
+})
+
+it.each(['直接离开', '禁用后先失焦'])('撤回期间%s，完成时不抢焦点，提示正常消失', async mode => {
+  let finish!: () => void
+  render(<Notices undo={() => new Promise(resolve => { finish = resolve })} />)
+  click('完成任务')
+  focus('保存任务')
+  const button = focus('撤回')
+  click('撤回')
+  if (mode === '禁用后先失焦') act(() => button.blur())
+  const other = focus('完成任务')
+  await act(async () => finish())
+  expect(document.activeElement).toBe(other)
+  advance(10_000)
+  expect(screen.queryByRole('status')).toBeNull()
+})
+
+it('点击撤回时焦点始终在消息外，保留原来的焦点', async () => {
+  render(<Notices undo={async () => {}} />)
+  click('完成任务')
+  const control = focus('保存任务')
+  await act(async () => click('撤回'))
+  expect(document.activeElement).toBe(control)
+})
 
 it('撤回期间不超时、不重复操作，成功后提示已撤回', async () => {
   let finish!: () => void

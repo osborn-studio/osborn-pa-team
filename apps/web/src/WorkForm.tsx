@@ -275,12 +275,13 @@ export function WorkForm(props: FormProps) {
   return <WorkEditor {...props} />
 }
 
-type ButtonProps = { label?: string, className?: string }
+type ButtonProps = { label?: string, className?: string, withTitle?: boolean }
 
-function WorkButton({ label, className, ...props }: WorkProps & ButtonProps) {
+function WorkButton({ label, className, withTitle, ...props }: WorkProps & ButtonProps) {
   const [editing, setEditing] = useState<WorkProps>()
   return <>
     <button className={className ?? (props.item ? 'who' : 'btn primary')} type="button"
+      aria-label={withTitle && label && props.item ? label + '：' + props.item.title : undefined}
       onClick={() => setEditing(props)}>{label ?? props.item?.title ?? '新建' + props.kind}</button>
     {editing && <WorkForm {...editing} close={() => setEditing(undefined)} />}
   </>
