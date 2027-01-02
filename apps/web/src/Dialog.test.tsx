@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { fake } from './fake'
@@ -10,7 +10,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('侧栏打开后聚焦输入框，两个方向都能循环焦点，按 Escape 后回到入口', () => {
+it('侧栏打开后聚焦输入框，两个方向都能循环焦点，按 Escape 后回到入口', async () => {
+  const initial = history.state
   function Example() {
     const [open, setOpen] = useState(false)
     return <>
@@ -41,6 +42,7 @@ it('侧栏打开后聚焦输入框，两个方向都能循环焦点，按 Escape
   fireEvent.keyDown(save, { key: 'Escape' })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(document.activeElement).toBe(launch)
+  await waitFor(() => expect(history.state).toEqual(initial))
 })
 
 it('删除前显示关联项的去留，焦点留在提问中，按 Escape 只关闭提问，确认后才删除', () => {

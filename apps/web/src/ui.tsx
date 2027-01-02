@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState,
   type ReactNode,
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -10,6 +10,42 @@ import { Icon } from './icons'
 
 export const Account = createContext<Me | null>(null)
 export const useMe = () => useContext(Account)!
+
+export function useMobile() {
+  const [query] = useState(() => globalThis.matchMedia?.('(max-width:760px)'))
+  const [mobile, setMobile] = useState(query?.matches ?? false)
+  useEffect(() => {
+    function resize(event: MediaQueryListEvent) {
+      setMobile(event.matches)
+    }
+    query?.addEventListener?.('change', resize)
+    return () => query?.removeEventListener?.('change', resize)
+  }, [query])
+  return mobile
+}
+
+export function useNow() {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    function update() {
+      clearTimeout(timer)
+      const time = Date.now()
+      setNow(time)
+      timer = setTimeout(update, 60_000 - time % 60_000)
+    }
+    function visible() {
+      if (document.visibilityState === 'visible') update()
+    }
+    update()
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', visible)
+    }
+  }, [])
+  return now
+}
 
 type Undo = () => void | Promise<void>
 type Notice = { text: string, undo?: Undo, busy?: boolean, retry?: boolean }
@@ -102,6 +138,26 @@ export function SaveButton({ busy, busyText = '正在保存', disabled, children
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="meta empty">{children}</p>
 }
+
+export function Chips<T extends string | number>({ label, options, value, onChange, hideLabel }: {
+  label: string, options: readonly { value: T, label: string }[], value: T | null | undefined,
+  onChange: (next: T) => void, hideLabel?: boolean,
+}) {
+  const id = useId()
+  const tabStop = options.find(option => option.value === value) ?? options[0]
+  return <div role="group" aria-labelledby={id}>
+    <div id={id} className={hideLabel ? 'sr' : 'chip-label'}>{label}</div>
+    <div className="chips">{options.map(option =>
+      <label key={option.value} className="chip">
+        <input type="radio" className="sr" name={id} value={option.value} checked={option.value === value}
+          tabIndex={option === tabStop ? 0 : -1} onChange={() => onChange(option.value)} />
+        {option.value === value && <Icon name="good" />}
+        {option.label}
+      </label>
+    )}</div>
+  </div>
+}
+
 export function Segments<T extends string>({ options, value, onChange }: {
   options: readonly T[], value: T, onChange: (next: T) => void
 }) {
@@ -138,13 +194,48 @@ function dialogControls(dialog: HTMLDialogElement) {
     (control.tagName === 'SUMMARY' || !control.closest('details:not([open])')))
 }
 
-type ModalProps = { title: string, onClose: () => void, children: ReactNode, busy?: boolean }
+// history.back() completes asynchronously. A second panel may open before its popstate.
+let returningPanel: string | undefined
+
+function panelHistory(path: string, onBack: (stay: () => void) => void) {
+  const previous = history.state?.ospaPanel
+  const id = crypto.randomUUID()
+  const state = { ...history.state, ospaPanel: { path, id } }
+  const push = () => history.pushState(state, '', path)
+  const ownsEntry = () => history.state?.ospaPanel?.id === id
+  let waiting = previous?.path === path && previous.id === returningPanel
+  if (previous?.path !== path) push()
+  else if (!waiting) history.replaceState(state, '', path)
+
+  function popped() {
+    if (location.href !== path || ownsEntry()) return
+    if (waiting) {
+      waiting = false
+      push()
+    } else onBack(push)
+  }
+  window.addEventListener('popstate', popped)
+  return () => {
+    window.removeEventListener('popstate', popped)
+    // StrictMode or a replacement panel can claim the same entry in this commit.
+    queueMicrotask(() => {
+      if (location.href !== path || !ownsEntry()) return
+      returningPanel = id
+      window.addEventListener('popstate', () => { returningPanel = undefined }, { once: true })
+      history.back()
+    })
+  }
+}
+
+type ModalProps = { title: string, onClose: () => void, children: ReactNode, busy?: boolean, side?: boolean }
 export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }: ModalProps & {
-  closeOnBackdrop?: boolean, side?: boolean
+  closeOnBackdrop?: boolean
 }) {
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const changed = useRef(false)
+  const mobile = useMobile()
+  const back = side && mobile
   const { ask, question } = useQuestion()
   function discard(proceed: () => void) {
     ask('放弃修改', '继续编辑', '还没有保存，放弃后会丢失这次修改。', proceed)
@@ -154,15 +245,31 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     if (changed.current) discard(onClose)
     else onClose()
   }
+  const browserBack = useEffectEvent((stay: () => void) => {
+    const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    if (top !== ref.current) {
+      stay()
+      top?.dispatchEvent(new Event('cancel', { cancelable: true }))
+      return
+    }
+    if (busy || changed.current) stay()
+    close()
+  })
   useLayoutEffect(() => {
     const dialog = ref.current!
     const previous = document.activeElement
     const path = location.href
+    const release = side && panelHistory(path, browserBack)
+    const state = history.state
     if (dialog.showModal) dialog.showModal()
     else dialog.open = true
     const controls = dialogControls(dialog)
-    const field = controls.find(control => control.matches('input, textarea, select')) ?? controls[0]
-    field?.focus()
+    const body = controls.filter(control => !control.closest('dialog > header'))
+    const field = side && body.find(control => control.matches(
+      'textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password])',
+    ))
+    const initial = field || body[0] || controls[0]
+    initial?.focus()
     function warn(event: BeforeUnloadEvent) {
       if (changed.current) event.preventDefault()
     }
@@ -170,7 +277,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
       if (!changed.current) return
       event.stopImmediatePropagation()
       const destination = location.href
-      history.replaceState(null, '', path)
+      history.replaceState(state, '', path)
       if (dialog !== Array.from(document.querySelectorAll('dialog[open]')).at(-1)) return
       discard(() => {
         changed.current = false
@@ -180,13 +287,14 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     window.addEventListener('beforeunload', warn)
     window.addEventListener('hashchange', leaving, true)
     return () => {
+      if (release) release()
       window.removeEventListener('beforeunload', warn)
       window.removeEventListener('hashchange', leaving, true)
       if (dialog.close) dialog.close()
       else dialog.dispatchEvent(new Event('close'))
       if (previous instanceof HTMLElement) previous.focus()
     }
-  }, [])
+  }, [side])
   return createPortal(<dialog ref={ref} className={side ? 'side' : undefined} aria-labelledby={id} aria-modal="true"
     onChange={() => { changed.current = true }}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close() }}
@@ -209,13 +317,23 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     onClick={event => {
       if ((event.target as HTMLElement).closest('[data-dirty]')) changed.current = true
       event.stopPropagation()
+      // A hash link uses the panel's entry for its destination, even if it also closes the panel.
+      const link = (event.target as Element).closest('a[href]')
+      if (side && link instanceof HTMLAnchorElement && (!link.target || link.target === '_self') && !link.hasAttribute('download') &&
+        !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
+        link.href !== location.href && link.href.split('#')[0] === location.href.split('#')[0]) {
+        event.preventDefault()
+        location.replace(link.href)
+      }
       if (closeOnBackdrop && event.target === event.currentTarget) {
         const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
         if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) close()
       }
     }}>
-    <header><h2 id={id}>{title}</h2>
-      <button type="button" className="btn icon" aria-label="关闭" disabled={busy} onClick={close}><Icon name="close" /></button>
+    <header>
+      {back && <button type="button" className="btn icon" aria-label="返回" disabled={busy} onClick={close}><Icon name="left" /></button>}
+      <h2 id={id}>{title}</h2>
+      {!back && <button type="button" className="btn icon" aria-label="关闭" disabled={busy} onClick={close}><Icon name="close" /></button>}
     </header>
     {children}
     {question}
@@ -223,7 +341,8 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
 }
 
 type Save = <R extends Write>(
-  route: R, options: WriteOptions<R>, result: string, after?: (response: Endpoints[R]['response']) => void,
+  route: R, options: WriteOptions<R>, result: string | undefined,
+  after?: (response: Endpoints[R]['response'], replaced?: Comparison['current']) => void,
 ) => Promise<void>
 
 export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormElement | null>) {
@@ -259,12 +378,12 @@ export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormEl
     try {
       const response = await request(route, options, undefined, previous.current.key)
       previous.current.input = ''
-      if (response && 'overlaps' in response && response.overlaps.length) {
+      if (result && response && 'overlaps' in response && response.overlaps.length) {
         result += '，与另外 ' + response.overlaps.length + ' 段安排重叠'
       }
       after?.(response)
       onClose?.()
-      notify(result)
+      if (result !== undefined) notify(result)
       refresh()
     } catch (e) {
       const current = e instanceof RequestError && e.detail.code === 'conflict' && e.detail.current
@@ -277,7 +396,8 @@ export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormEl
         })
         setConflict({
           current, mine, labels, deleting: part === 'query',
-          overwrite: () => save(route, { ...options, [part]: { ...mine, version: current.version } }, result, after),
+          overwrite: () => save(route, { ...options, [part]: { ...mine, version: current.version } }, result,
+            (answer, newer) => after?.(answer, newer ?? current)),
           reload: () => {
             flushSync(() => setConflict(undefined))
             onClose?.()
@@ -303,7 +423,7 @@ export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormEl
   return { save, busy: !!pending, removing: !!pending?.startsWith('DELETE '), feedback }
 }
 
-export function Editor({ title, onClose, children, submit = '保存', onSave, onDelete, deleteLabel = '删除记录', deletePrompt }: ModalProps & {
+export function Editor({ title, onClose, side, children, submit = '保存', onSave, onDelete, deleteLabel = '删除记录', deletePrompt }: ModalProps & {
   submit?: string, onSave: (form: FormData, save: Save) => Promise<void> | void,
   onDelete?: (save: Save) => Promise<void> | void, deleteLabel?: string, deletePrompt?: string,
 }) {
@@ -316,7 +436,7 @@ export function Editor({ title, onClose, children, submit = '保存', onSave, on
     const text = <>{deletePrompt && <span>{deletePrompt}</span>}删除后不能撤回。</>
     ask(deleteLabel, '先不删除', text, () => onDelete(save))
   }
-  return <Dialog title={title} onClose={onClose} busy={busy}>
+  return <Dialog title={title} onClose={onClose} busy={busy} side={side}>
     <form ref={form} onSubmit={async e => {
       e.preventDefault()
       e.stopPropagation()

@@ -1,0 +1,29 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { dayName, duration, hours, range } from './dates'
+import { dayLimit, weekLimit } from './limits'
+
+afterEach(() => { vi.useRealTimers() })
+
+it('整刻钟可以用小数小时，其他时长保留分钟', () => {
+  expect([30, 60, 75, 150, 70].map(hours)).toEqual([
+    '30 分钟', '1 小时', '1.25 小时', '2.5 小时', '1 小时 10 分钟',
+  ])
+  expect(duration(150)).toBe('2 小时 30 分钟')
+})
+
+it('按上海时间显示起止时刻', () => {
+  expect(range('2027-01-05T03:30:00Z', '2027-01-05T12:00:00+08:00')).toBe('11:30–12:00')
+})
+
+it('按上海日期区分昨天、今天和明天，其余日期带星期', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2027-01-04T16:00:00Z'))
+  expect(['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'].map(dayName))
+    .toEqual(['昨天', '今天', '明天', '1 月 7 日，周四'])
+  expect(dayName('2026-12-20')).toBe('2026-12-20，周日')
+})
+
+it('每天和每周的上限以分钟计算', () => {
+  expect(dayLimit).toBe(480)
+  expect(weekLimit).toBe(2400)
+})

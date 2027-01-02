@@ -20,7 +20,14 @@ p + p, p + .actions, p + label, p + textarea, p + .btn, p + [role=group], [role=
 }
 svg { flex: none; vertical-align: middle }
 .meta { color: var(--os-ink-2); font-size: var(--os-t-sm) }
-.empty { padding-block: var(--os-s2) }
+.empty, .void {
+  padding: var(--os-s5);
+  color: var(--os-ink-2);
+  border: var(--os-bw) dashed var(--os-line-control);
+  border-radius: var(--os-r-md);
+}
+:is(.empty, .void) b { display: block; color: var(--os-ink); margin-bottom: var(--os-s1) }
+:is(.empty, .void) :is(.btn, .lk) { margin-top: var(--os-s3) }
 .sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
 :focus-visible { outline: 3px solid var(--os-focus); outline-offset: 2px }
 a {
@@ -86,11 +93,11 @@ button.text {
   text-align: left;
   border-radius: var(--os-r-sm);
 }
-:where(.row, td, .kr, .kids, .goal) :is(button.btn, .who), .btn.small {
+:where(.row, .li, td, .kr, .kids, .goal) :is(button.btn, .who), .btn.small {
   min-height: var(--os-ctl-s);
   min-width: var(--os-ctl-s);
 }
-:where(.row, td, .kr, .kids, .goal) button.btn, .btn.small {
+:where(.row, .li, td, .kr, .kids, .goal) button.btn, .btn.small {
   padding-inline: var(--os-s3);
   font-size: var(--os-t-sm);
 }
@@ -121,8 +128,63 @@ a:hover, summary:hover, button:enabled:hover { background-color: var(--os-hover)
   color: var(--os-action);
   font-weight: var(--os-w-bold);
 }
+.tabs {
+  display: flex;
+  gap: var(--os-s5);
+  margin-bottom: var(--os-s5);
+  border-bottom: var(--os-bw) solid var(--os-line);
+  overflow-x: auto;
+}
+.tabs a {
+  flex: none;
+  padding-block: var(--os-s2);
+  border-bottom: 3px solid transparent;
+  text-decoration: none;
+  color: var(--os-ink-2);
+}
+.tabs a:hover { color: var(--os-ink) }
+.tabs a[aria-current]:not([aria-current=false]) {
+  color: var(--os-ink);
+  background: none;
+  border-color: var(--os-ink);
+  font-weight: var(--os-w-bold);
+}
+.tabs a:focus-visible { outline-offset: calc(-1 * var(--os-s1)) }
+.chip-label { margin-bottom: var(--os-s1); font-size: var(--os-t-sm); font-weight: var(--os-w-medium) }
+.chips { display: flex; flex-wrap: wrap; gap: var(--os-s2) }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--os-s1);
+  min-height: var(--os-ctl);
+  min-width: var(--os-ctl);
+  max-width: 100%;
+  padding-inline: var(--os-s3);
+  border: var(--os-bw) solid var(--os-line-control);
+  border-radius: var(--os-r-md);
+  background: var(--os-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.chip svg { width: 15px; height: 15px }
+.chip:hover { background: var(--os-hover) }
+.chip:has(:focus-visible) { outline: 3px solid var(--os-focus); outline-offset: 2px }
+.chip:has(:checked), .chip[aria-pressed=true] {
+  background: var(--os-selected);
+  border-color: var(--os-action);
+  color: var(--os-action);
+  font-weight: var(--os-w-bold);
+}
+.chip:has(:disabled) {
+  background: var(--os-sunken);
+  border: var(--os-bw) dashed var(--os-line-control);
+  color: var(--os-ink-3);
+  cursor: not-allowed;
+}
 @media (max-width:760px) {
-  .seg button { padding-inline: var(--os-s2) }
+  .seg button { flex: 1; min-height: var(--os-ctl); padding-inline: var(--os-s2) }
+  .tabs { gap: var(--os-s4) }
 }
 
 /* 表单、勾选 */
@@ -159,7 +221,7 @@ textarea { height: auto; min-height: calc(2 * var(--os-ctl)); display: block; re
 details { border-top: var(--os-bw) solid var(--os-line) }
 summary { min-height: var(--os-ctl); padding-block: var(--os-s3); font-weight: var(--os-w-medium) }
 details > :is(.panel, .pair) { margin-bottom: var(--os-s3) }
-.check {
+.check, .done-check {
   display: inline-grid;
   place-items: center;
   position: relative;
@@ -168,6 +230,16 @@ details > :is(.panel, .pair) { margin-bottom: var(--os-s3) }
   height: var(--os-ctl);
   border-radius: var(--os-r-sm);
 }
+.done-check { cursor: pointer }
+.done-check input {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  accent-color: var(--os-good);
+  cursor: pointer;
+}
+.done-check:has(:enabled):hover { background: var(--os-hover) }
+.done-check:has(:disabled) { cursor: wait }
 .check::before {
   content: "";
   grid-area: 1 / 1;
@@ -247,6 +319,17 @@ header { margin-bottom: var(--os-s4); gap: var(--os-s4) }
 header .end { margin-left: auto }
 header p { color: var(--os-ink-2) }
 header h2 { margin: 0 }
+.sh {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--os-s2);
+  margin: 0;
+  padding-bottom: var(--os-s2);
+}
+.sh h2 { font-size: var(--os-t-md) }
+.sh .n { color: var(--os-ink-2) }
+.sh :is(.lk, .lk-w, a, .actions) { margin-left: auto }
 .panel, .goal {
   padding: var(--os-s4);
   background: var(--os-surface);
@@ -261,7 +344,7 @@ header h2 { margin: 0 }
 }
 .two { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) }
 :where(.two, .stack, .actions, .fields, .panel, .row, .kr, header, .end) > * { min-width: 0 }
-.row {
+.row, .li {
   display: flex;
   align-items: center;
   gap: var(--os-s3);
@@ -271,12 +354,53 @@ header h2 { margin: 0 }
 .row + .row { border-top: var(--os-bw) solid var(--os-line) }
 .row .grow { flex: 1; min-width: 0 }
 .row b { font-weight: var(--os-w-medium) }
+.li:not(:last-child) { border-bottom: var(--os-bw) solid var(--os-line) }
+.li > .bd { flex: 1; min-width: 0 }
+.li .t, .li .m, .li .acts {
+  display: flex;
+  align-items: center;
+  gap: var(--os-s2);
+  flex-wrap: wrap;
+}
+.li .t { font-weight: var(--os-w-medium) }
+.li .m { gap: var(--os-s1) var(--os-s3); color: var(--os-ink-2); font-size: var(--os-t-sm) }
+.li > :is(.acts, .actions) { flex: none; max-width: 50% }
+a.li, .li .t a { color: inherit; text-decoration: none }
+.li .t a:hover { text-decoration: underline }
+.li.done .t { color: var(--os-ink-3); text-decoration: line-through }
+.pg, .slab .prog {
+  min-width: var(--os-row);
+  height: var(--os-s2);
+  border-radius: var(--os-r-sm);
+  background: var(--os-hover);
+  overflow: hidden;
+}
+.pg i, .slab .prog i { display: block; height: 100%; border-radius: inherit; background: var(--os-ink-2) }
+.slab { background: var(--os-slab); color: var(--os-on-slab); border-radius: var(--os-r-lg); padding: var(--os-s5) }
+.slab:not(.lite) .btn:where(:not(:disabled)) {
+  background: none;
+  color: var(--os-on-slab);
+  border-color: var(--os-slab-line);
+}
+.slab:not(.lite) .btn:not(:disabled):hover { border-color: var(--os-on-slab) }
+.slab:not(.lite) .btn:is(.primary, .pri):where(:not(:disabled)) {
+  background: var(--os-on-slab);
+  color: var(--os-slab);
+  border-color: var(--os-on-slab);
+}
+.slab:not(.lite) .btn:is(.primary, .pri):enabled:hover { background: var(--os-on-slab-2) }
+.slab:not(.lite) :focus-visible { outline-color: var(--os-on-slab) }
+.slab .prog { margin-top: var(--os-s4) }
+.slab:not(.lite) :is(.pg, .prog) { background: var(--os-slab-line) }
+.slab:not(.lite) :is(.pg, .prog) i { background: var(--os-on-slab) }
+.slab.lite { color: var(--os-ink); background: var(--os-selected); border: var(--os-bw) solid var(--os-action) }
 .wrap { flex-wrap: wrap }
 .wrap .grow { flex-basis: 40% }
 .done .who, .ev.done { text-decoration: line-through; color: var(--os-good) }
 @media (max-width:760px) {
   .two { grid-template-columns: minmax(0, 1fr) }
-  .row { gap: var(--os-s2) }
+  .row, .li { gap: var(--os-s2) }
+  .slab { padding: var(--os-s4) }
   header .end { width: 100%; margin-left: 0 }
   .wrap .grow { flex-basis: 100% }
 }
@@ -331,9 +455,32 @@ dialog.side {
   max-width: 100%;
   height: 100dvh;
   max-height: 100dvh;
+  padding-bottom: 0;
+  overflow-y: auto;
   border: 0;
   border-radius: 0;
 }
+dialog.side[open], dialog.side > form {
+  display: flex;
+  flex-direction: column;
+}
+dialog.side > * { flex: none }
+dialog.side:has(> form > .fields) { overflow: hidden }
+dialog.side > form {
+  flex: 1;
+  min-height: 0;
+}
+dialog.side > form > .fields {
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  scroll-padding-block: var(--os-s3);
+  margin-inline: calc(-1 * var(--os-s2));
+  padding: var(--os-s2) var(--os-s2) var(--os-s5);
+}
+dialog.side footer { flex: none; margin-block: auto 0 }
+dialog.side > header { margin-bottom: var(--os-s2) }
 dialog > header, dialog footer {
   position: sticky;
   z-index: 1;
@@ -378,7 +525,12 @@ dialog > .actions { margin-top: var(--os-s4) }
     border-radius: var(--os-r-lg) var(--os-r-lg) 0 0;
   }
   dialog.side { inset: 0; width: 100%; max-height: 100dvh; border-radius: 0 }
-  dialog.side > header { padding-top: calc(var(--os-s3) + env(safe-area-inset-top)) }
+  dialog.side > header {
+    padding-top: calc(var(--os-s2) + env(safe-area-inset-top));
+    gap: var(--os-s2);
+    justify-content: flex-start;
+  }
+  dialog.side > header .btn { border: 0 }
   dialog footer {
     padding-bottom: calc(var(--os-s3) + env(safe-area-inset-bottom));
     margin-bottom: calc(-1 * (var(--os-s5) + env(safe-area-inset-bottom)));

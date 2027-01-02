@@ -15,6 +15,7 @@ export function shanghai(instant: string | number) {
 }
 export const today = () => shanghai(Date.now()).slice(0, 10)
 export const time = (instant: string) => shanghai(instant).slice(11)
+export const range = (start: string, end: string) => time(start) + '–' + time(end)
 export const addDays = (date: string, n: number) => new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10)
 export const monday = (date: string) => addDays(date, -((new Date(date).getUTCDay() + 6) % 7))
 export const period = (date: string) => date.slice(0, 4) + 'Q' + Math.ceil(Number(date.slice(5, 7)) / 3)
@@ -24,15 +25,34 @@ export function monthDay(date: string) {
   return Number(date.slice(5, 7)) + ' 月 ' + Number(date.slice(8, 10)) + ' 日'
 }
 
-export function dateLabel(date: string | null) {
-  if (!date) return '未定'
-  const now = today()
+function relativeDay(date: string, now: string) {
   if (date === now) return '今天'
   if (date === addDays(now, -1)) return '昨天'
   if (date === addDays(now, 1)) return '明天'
+}
+
+export function calendarDate(date: string, now: string) {
+  return date.slice(0, 4) === now.slice(0, 4) ? monthDay(date) : date
+}
+
+export function dayName(date: string) {
+  const now = today()
+  return relativeDay(date, now) ?? calendarDate(date, now) + '，' + weekday(date)
+}
+
+export function dateLabel(date: string | null) {
+  if (!date) return '未定'
+  const now = today()
+  const relative = relativeDay(date, now)
+  if (relative) return relative
   if (monday(date) === monday(now)) return weekday(date)
   return (date.slice(0, 4) === now.slice(0, 4) ? '' : date.slice(0, 4) + ' 年 ') + monthDay(date)
 }
+
+export function hours(minutes: number) {
+  return minutes >= 60 && minutes % 15 === 0 ? minutes / 60 + ' 小时' : duration(minutes)
+}
+
 export function duration(minutes: number) {
   const rest = Math.round(minutes % 60)
   return [minutes >= 60 && Math.floor(minutes / 60) + ' 小时', (rest || minutes < 60) && rest + ' 分钟'].filter(Boolean).join(' ')
