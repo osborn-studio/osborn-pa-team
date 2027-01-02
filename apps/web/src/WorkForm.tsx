@@ -18,7 +18,7 @@ export const statuses = {
 }
 
 type WorkProps = { kind: '目标' | '任务', item?: Goal | Task, assignee?: Person, slot?: FreeSlot }
-type FormProps = WorkProps & { close: () => void }
+type FormProps = WorkProps & { close: () => void, initialDueDate?: string }
 
 function LinkField<T extends Link>({ label, name, value, items, onChange }: {
   label: string, name: string, value?: Link | null, items: T[], onChange?: (link: T | null) => void
@@ -134,7 +134,7 @@ function Weight({ name, value, change }: { name: string, value: string, change: 
     onClick={() => change(checked ? '25' : '75')}>{checked && <Icon name="good" />}{name}</button>
 }
 
-function WorkEditor({ kind, item, assignee, slot, close }: FormProps) {
+function WorkEditor({ kind, item, assignee, slot, initialDueDate, close }: FormProps) {
   const me = useMe()
   const created = useCreated()
   const status = useStatus(close)
@@ -158,7 +158,7 @@ function WorkEditor({ kind, item, assignee, slot, close }: FormProps) {
   const cancelled = item?.status === 'cancelled'
   const time = useTaskTime({ task, slot, close, enabled: kind === '任务' && !cancelled &&
     person.id === me.id && (!task || task.assignee.id === me.id) })
-  const [due, setDue] = useState<string | undefined>(item ? item.dueDate ?? '' : undefined)
+  const [due, setDue] = useState(item ? item.dueDate ?? '' : initialDueDate)
   const dueDate = due ?? (kind === '任务' ? time.day ?? today() : '')
   const [importance, setImportance] = useState(String(goal?.importance ?? 25))
   const [urgency, setUrgency] = useState(String(goal?.urgency ?? 25))
@@ -265,9 +265,10 @@ function WorkEditor({ kind, item, assignee, slot, close }: FormProps) {
 }
 
 export function WorkForm(props: FormProps) {
-  const { kind, item, assignee, slot, close } = props
+  const { kind, item, assignee, slot, initialDueDate, close } = props
   const draft = useContext(Draft)
-  if (!item && !draft) return <Create type={kind === '任务' ? 'task' : 'goal'} assignee={assignee} slot={slot} close={close} />
+  if (!item && !draft) return <Create type={kind === '任务' ? 'task' : 'goal'}
+    assignee={assignee} slot={slot} initialDueDate={initialDueDate} close={close} />
   if (item && !item.canEdit) return <Dialog side title={item.title} onClose={close}>
     <Facts item={item} />
     <CloseFooter close={close} />

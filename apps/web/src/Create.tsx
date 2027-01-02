@@ -37,8 +37,8 @@ export const Draft = createContext<{
   title: string, setTitle: (value: string) => void, picker: ReactNode, setBusy: (busy: boolean) => void,
 } | null>(null)
 
-export function Create({ type = 'task', title = '', slot, close, assignee, cycle = period(today()), onSaved }: {
-  type?: CreateType, title?: string, slot?: FreeSlot, close: () => void, assignee?: Person,
+export function Create({ type = 'task', title = '', slot, initialDueDate, close, assignee, cycle = period(today()), onSaved }: {
+  type?: CreateType, title?: string, slot?: FreeSlot, initialDueDate?: string, close: () => void, assignee?: Person,
   cycle?: string, onSaved?: ComponentProps<typeof ObjectiveForm>['onSaved'],
 }) {
   const [selected, setSelected] = useState(type)
@@ -50,7 +50,7 @@ export function Create({ type = 'task', title = '', slot, close, assignee, cycle
   const picker = <Chips label="要新建什么" options={types} value={selected} onChange={setSelected} />
   return <Dialog side title="新建" onClose={close} busy={busy || scheduling}>
     <Draft value={{ title: name, setTitle: setName, picker, setBusy, scheduling, saveTask }} key={selected}>
-      {selected === 'task' && <WorkForm kind="任务" assignee={assignee} slot={slot} close={close} />}
+      {selected === 'task' && <WorkForm kind="任务" assignee={assignee} slot={slot} initialDueDate={initialDueDate} close={close} />}
       {selected === 'block' && <ScheduleDialog slot={slot} close={close} />}
       {selected === 'goal' && <WorkForm kind="目标" close={close} />}
       {selected === 'project' && <ProjectForm close={close} />}

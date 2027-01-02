@@ -52,7 +52,7 @@ function useCreateWithTime() {
     setError('')
     try {
       if (type === 'task' && !task) {
-        const body = { title, dueDate: date }
+        const body = { title }
         task = await request('POST /api/tasks', { body }, undefined, key(body))
       }
       const body = task ? { ...slot, taskId: task.id } : { ...slot, title }

@@ -41,9 +41,10 @@
 .team-load {
   display: grid;
   align-items: center;
-  grid-template-columns: calc(3 * var(--os-ctl-s)) minmax(0, 1fr);
+  grid-template-columns: minmax(calc(3 * var(--os-ctl)), max-content) minmax(0, 1fr);
   gap: var(--os-s3);
 }
+.team-load > .meta { white-space: nowrap }
 .team-load b { font-size: var(--os-t-xl); color: var(--os-ink); line-height: var(--os-lh-tight) }
 .team-load > :only-child { grid-column: 1 / -1 }
 .team-over .team-load b { color: var(--os-bad) }

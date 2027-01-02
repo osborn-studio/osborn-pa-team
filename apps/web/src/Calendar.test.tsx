@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { CreateBlock, UpdateBlock, type Block, type Task } from '@ospa/contract'
 import { App } from './App'
 import { Calendar } from './Calendar'
-import { addDays, monday, monthDay, today, weekday } from './dates'
+import { addDays, dayName, monday, monthDay, today, weekday } from './dates'
 import { fake, list, me, now, other, self } from './fake'
 import { Account } from './ui'
 
@@ -111,6 +111,43 @@ it('点击周视图空白，按上海日期和半小时起点快速保存半小�
   expect(saved).toMatchObject({ title: '对账', start: tuesday + 'T14:30:00+08:00', end: tuesday + 'T15:00:00+08:00' })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(columns().length).toBeGreaterThanOrEqual(5)
+})
+
+it.each([null, addDays(date, 2)])('快速新建转到更多设置保留名称和时间，截止日期默认留空，保存为 %s', async dueDate => {
+  const create = vi.fn(() => ({ ...task, dueDate }))
+  fake({
+    'GET /api/blocks': () => list(), 'POST /api/tasks': create,
+    'POST /api/blocks': body => {
+      const { start, end } = CreateBlock.parse(body)
+      return { ...own, start, end, title: task.title, overlaps: [] }
+    },
+  }, '#cal')
+  render(<App />)
+  fireEvent.click(await ready(), { clientY: 60 })
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: task.title } })
+  await click('更多设置')
+  expect(screen.getByDisplayValue(task.title)).toBe(screen.getByLabelText('任务名称'))
+  const time = screen.getByRole('radio', { name: dayName(monday(date)) + ' 10:00–10:30', checked: true })
+  expect(screen.getByText(/无截止日期/)).toBeTruthy()
+  fireEvent.click(screen.getByText('更多设置'))
+  const due = screen.getByLabelText<HTMLInputElement>('截止日期')
+  expect(due.value).toBe('')
+  fireEvent.click(screen.getByRole('radio', { name: '先不排' }))
+  expect(due.value).toBe('')
+  fireEvent.click(time)
+  if (dueDate) fireEvent.change(due, { target: { value: dueDate } })
+  await click('保存任务')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ title: task.title, dueDate }), expect.anything(), expect.anything())
+})
+
+it('日历顶栏新建任务仍显示今天为默认截止日期', async () => {
+  fake({}, '#cal')
+  render(<App />)
+  await click('新建')
+  expect(screen.getByText(/截止今天/)).toBeTruthy()
+  fireEvent.click(screen.getByText('更多设置'))
+  expect(screen.getByLabelText<HTMLInputElement>('截止日期').value).toBe(date)
 })
 
 it.each([[1, 2.5], [2.5, 1]])('从第 %s 小时画到第 %s 小时，正反方向均按指针起止时间预览和新建', async (from, to) => {

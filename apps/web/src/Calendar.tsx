@@ -285,7 +285,7 @@ function Page({ now, pool, user }: { now: number, pool?: ReturnType<typeof usePo
       disabled={!ready || !inRange(quick) || save.busy} dated={!days.some(day => day.date === quickDate)}
       close={() => setQuick(undefined)}
       more={(type, title, slot) => { setQuick(undefined); setCreate({ type, title, slot }) }} />}
-    {create && <Create {...create} close={() => setCreate(undefined)} />}
+    {create && <Create {...create} initialDueDate="" close={() => setCreate(undefined)} />}
     {edit && <ScheduleDialog {...edit} close={() => setEdit(undefined)} />}
   </section>
 }
