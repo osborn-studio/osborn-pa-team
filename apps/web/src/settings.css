@@ -1,16 +1,112 @@
-/* 设置、应用连接和命令行登录 */
-.integrations > header { justify-content: space-between; margin-bottom: var(--os-s2) }
-.integrations .tag { margin-left: var(--os-s2) }
-pre {
-  margin: var(--os-s3) 0;
-  padding: var(--os-s4);
+/* 更多和设置 */
+.set-back {
+  gap: var(--os-s1);
+  margin-bottom: var(--os-s2);
+  color: var(--os-ink-2);
+  text-decoration: none;
+  font-size: var(--os-t-sm);
+}
+.set-back:hover { color: var(--os-ink); text-decoration: underline }
+.set-head { align-items: flex-start; margin-bottom: var(--os-s5) }
+.set-head p, .set-approval h1 + p { margin-top: var(--os-s1) }
+.set-links { list-style: none }
+.set-links > li + li { border-top: var(--os-bw) solid var(--os-line) }
+.set-links .li { width: 100% }
+.set-links .li > svg { color: var(--os-ink-2) }
+.set-links h2 { margin: 0; font-size: inherit; line-height: inherit }
+.set-row { flex-wrap: wrap }
+.set-row > .bd { flex-basis: calc(3 * var(--os-row)) }
+.li.set-row > .acts { max-width: 100% }
+.set-avatar, .set-brand span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--os-s5) + var(--os-s1));
+  height: calc(var(--os-s5) + var(--os-s1));
+}
+.set-avatar {
+  background: var(--os-selected);
+  border-radius: 50%;
+  font-size: var(--os-t-sm);
+  font-weight: var(--os-w-medium);
+}
+.set-effect { margin-top: var(--os-s3) }
+.set-visibility { margin-bottom: var(--os-s4) }
+.set-visibility th:first-child { padding-left: 0 }
+.set-visibility td { padding-right: 0 }
+.set-visibility tbody th { color: var(--os-ink); font-size: var(--os-t-md) }
+
+/* 同步 */
+.set-sync { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--os-s2); margin: 0 }
+.set-sync h1 .st { font: inherit }
+.set-sync h1 svg { width: 20px; height: 20px }
+.set-sync p, .set-sync p + .actions { margin: 0 }
+.set-sync .actions:last-of-type { margin-top: var(--os-s2) }
+.set-rules, .set-rules dd { margin: 0 }
+.set-rules dt { font-weight: var(--os-w-medium) }
+.set-rules dd { font-size: var(--os-t-sm); color: var(--os-ink-2) }
+.set-rules dd + dt { margin-top: var(--os-s3) }
+
+/* 安装命令和对接说明 */
+.set-phone { display: none }
+.set-steps { margin: 0 0 var(--os-s4); padding-left: var(--os-s5) }
+.set-steps li + li { margin-top: var(--os-s4) }
+.set-steps li::marker { font-weight: var(--os-w-bold) }
+.set-steps .seg button { flex: auto; white-space: nowrap }
+.set-steps + p.note { margin: 0 }
+.set-apps .sh h2 { display: flex; align-items: center; min-height: var(--os-ctl) }
+.set-command {
+  margin: var(--os-s2) 0;
+  padding: var(--os-s3);
   background: var(--os-sunken);
   color: var(--os-ink);
   border-radius: var(--os-r-md);
   font-size: var(--os-t-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  user-select: all;
 }
-.approval { max-width: calc(var(--os-panel) + 2 * var(--os-s6)); margin: var(--os-s7) auto }
-.approval .actions { margin-block: var(--os-s4) }
+.set-command, .set-steps code { user-select: all }
+
+/* 命令行登录 */
+.set-approval {
+  max-width: calc(var(--os-panel) + 2 * var(--os-s6));
+  padding: var(--os-s7) var(--os-s6);
+  margin-inline: auto;
+}
+.set-approval .panel { padding: var(--os-s5) }
+.set-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--os-s2);
+  font-weight: var(--os-w-bold);
+}
+.set-brand span {
+  border-radius: var(--os-r-sm);
+  background: var(--os-sys-pa);
+  color: var(--os-on-sys);
+}
+.set-approval h1 { overflow-wrap: anywhere }
+.set-approval a { justify-self: start }
+.set-decisions .btn { flex: 1 }
+.set-code {
+  text-align: center;
+  padding: var(--os-s4);
+  background: var(--os-sunken);
+  border-radius: var(--os-r-md);
+  font-size: var(--os-t-2xl);
+  letter-spacing: var(--os-s1);
+  line-height: var(--os-lh-tight);
+}
+@media (min-width:1181px) {
+  .set-two { grid-template-columns: minmax(0, 1fr) var(--os-aside); gap: var(--os-s6) }
+}
+@media (max-width:760px) {
+  .set-head { margin-bottom: var(--os-s4); gap: var(--os-s3) }
+  .set-desktop { display: none }
+  .set-phone { display: inline }
+  .set-row > .acts { width: 100% }
+  .set-row .acts .btn { flex: 1 }
+  .set-approval { padding: var(--os-s5) var(--os-s4) }
+  .set-approval .panel { padding: var(--os-s4) }
+  .set-code { padding-inline: var(--os-s2) }
+}

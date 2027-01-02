@@ -447,6 +447,7 @@ dialog {
   scroll-padding-block: calc(var(--os-bar) + var(--os-s5));
 }
 dialog::backdrop { background: var(--os-scrim) }
+dialog:has(footer) { padding-bottom: 0 }
 dialog:where(:has(.pair, .chg)) { width: calc(1.5 * var(--os-aside)) }
 dialog.side {
   inset: 0 0 0 auto;
@@ -496,7 +497,7 @@ dialog > header {
 dialog h2 { font-size: var(--os-t-lg) }
 dialog footer {
   bottom: 0;
-  margin-block: var(--os-s4) calc(-1 * var(--os-s5));
+  margin-block: var(--os-s4) 0;
   border-top: var(--os-bw) solid var(--os-line);
 }
 dialog:not(.side) footer { bottom: calc(-1 * var(--os-s5)) }
@@ -534,7 +535,6 @@ dialog > .actions { margin-top: var(--os-s4) }
   dialog.side > header .btn { border: 0 }
   dialog footer {
     padding-bottom: calc(var(--os-s3) + env(safe-area-inset-bottom));
-    margin-bottom: calc(-1 * (var(--os-s5) + env(safe-area-inset-bottom)));
   }
   dialog:not(.side) footer { bottom: calc(-1 * (var(--os-s5) + env(safe-area-inset-bottom))) }
   dialog > .actions .btn { flex-basis: 100% }

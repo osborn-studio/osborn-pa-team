@@ -7,6 +7,7 @@ import { shanghai } from './dates'
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   sessionStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -24,6 +25,13 @@ async function click(name: string) {
   fireEvent.click(await screen.findByRole('button', { name }))
 }
 
+async function go(hash: string) {
+  await act(async () => {
+    history.replaceState(null, '', hash)
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+}
+
 function checkHeaders(fetcher: ReturnType<typeof fake>) {
   for (const [path, init] of fetcher.mock.calls) {
     if (path.startsWith('/api/apps')) expect(new Headers(init?.headers).has('Idempotency-Key')).toBe(false)
@@ -33,12 +41,21 @@ function checkHeaders(fetcher: ReturnType<typeof fake>) {
 it('负责人在成员下方看到对接、上次使用时间、到期提醒和说明地址', async () => {
   const second = { ...app, id: crypto.randomUUID(), name: '项目看板', role: 'manager', access: 'write',
     lastUsedAt: now, expiresAt: expires(31), active: false }
-  const fetcher = fake({ 'GET /api/apps': () => [app, second] }, '#settings')
+  const expired = { ...app, id: crypto.randomUUID(), name: '周报助手', access: 'write',
+    lastUsedAt: expires(-3), expiresAt: expires(-1) }
+  const fetcher = fake({ 'GET /api/apps': () => [app, second, expired] }, '#settings')
   render(<App />)
-  await screen.findByText(app.name)
+  await screen.findByRole('heading', { level: 1, name: '设置' })
   expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual([
     expect.stringMatching(/^飞书日历/), '谁能看到我的内容', '成员管理', '对接其他产品', '命令行和 AI 工具',
   ])
+  await go('#settings/apps')
+  await screen.findByText(app.name)
+  expect(screen.getByRole('heading', { level: 1, name: '1 个产品正在对接' })).toBeTruthy()
+  expect(screen.getByText('每个产品用自己的密钥访问，可以随时停用。')).toBeTruthy()
+  expect(screen.getByText(app.name).closest('ul')?.children).toHaveLength(3)
+  expect(screen.getByText('已停用')).toBeTruthy()
+  expect(screen.getByText(/已到期/).closest('.st.bad')).toBeTruthy()
   expect(screen.getByText(/只读.*全公司可见的内容/)).toBeTruthy()
   expect(screen.getByText(/可读写.*负责人能看到的内容/)).toBeTruthy()
   expect(screen.getByText(/尚未使用/)).toBeTruthy()
@@ -46,6 +63,7 @@ it('负责人在成员下方看到对接、上次使用时间、到期提醒和�
   for (const item of [app, second]) {
     const expiry = screen.getByText(shanghai(item.expiresAt).slice(0, 10) + ' 到期')
     expect(expiry.classList.contains('late')).toBe(item === app)
+    expect(!!expiry.closest('.st.warn')).toBe(item === app)
   }
   expect(screen.getByRole('link', { name: '对接说明' }).getAttribute('href')).toBe('/api/guide')
   expect(screen.getByText(location.origin + '/api/guide')).toBeTruthy()
@@ -61,23 +79,27 @@ it('新建对接默认只读和全公司可见，复制后关闭不再显示密�
       created = CreateApp.parse(body)
       return { app, token }
     },
-  }, '#settings')
+  }, '#settings/apps')
   const writeText = vi.fn(async () => {}).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error())
   vi.stubGlobal('navigator', { userAgent: navigator.userAgent, clipboard: { writeText } })
   render(<App />)
   const launch = await screen.findByRole('button', { name: '新建对接' })
+  expect(await screen.findByRole('heading', { level: 1, name: '还没有对接其他产品' })).toBeTruthy()
   launch.focus()
   fireEvent.click(launch)
-  const dialog = within(screen.getByRole('dialog'))
+  const editor = screen.getByRole('dialog')
+  expect(editor.classList.contains('side')).toBe(true)
+  const dialog = within(editor)
   expect(document.activeElement).toBe(dialog.getByLabelText('名称'))
   for (const [name, choice] of [['能做什么', '只读'], ['能看到什么', '全公司可见的内容']]) {
     const group = within(dialog.getByRole('group', { name }))
-    expect(group.getByRole('button', { name: choice, pressed: true })).toBeTruthy()
+    expect(group.getByRole('radio', { name: choice, checked: true })).toBeTruthy()
   }
   expect(dialog.queryByText(/所有标题/)).toBeNull()
   fireEvent.change(dialog.getByLabelText('名称'), { target: { value: app.name } })
-  await click('创建')
+  await click('创建对接')
   const field = await screen.findByLabelText<HTMLTextAreaElement>('密钥')
+  expect(screen.getByRole('dialog').classList.contains('side')).toBe(false)
   expect(document.activeElement).toBe(field)
   expect(field).toBe(screen.getByDisplayValue(token))
   expect([field.selectionStart, field.selectionEnd]).toEqual([0, token.length])
@@ -88,6 +110,10 @@ it('新建对接默认只读和全公司可见，复制后关闭不再显示密�
   expect(created).toEqual({ name: app.name, role: 'member', access: 'read' })
   expect(screen.getByText(/关闭后无法再次查看/)).toBeTruthy()
   expect(location.href.includes(token) || JSON.stringify(sessionStorage).includes(token)).toBe(false)
+  expect(JSON.stringify(localStorage)).not.toContain(token)
+  expect(document.title).not.toContain(token)
+  expect(screen.getByRole('main').textContent).not.toContain(token)
+  expect(screen.getAllByRole('status').every(node => !node.textContent?.includes(token))).toBe(true)
   await click('复制密钥')
   await screen.findByText('已复制')
   expect(writeText).toHaveBeenCalledExactlyOnceWith(token)
@@ -116,16 +142,23 @@ it('选择负责人范围时解释可见性，新建后在谁能看到我的内�
       created = CreateApp.parse(body)
       return { app: { ...app, ...created }, token }
     },
-  }, '#settings')
+  }, '#settings/apps')
   render(<App />)
   await click('新建对接')
   fireEvent.change(screen.getByLabelText('名称'), { target: { value: app.name } })
-  await click('可读写')
-  await click('负责人能看到的内容')
-  expect(screen.getByText(/私密.*所有标题.*所有人.*谁能看到我的内容.*应用名/)).toBeTruthy()
-  await click('创建')
+  fireEvent.click(screen.getByRole('radio', { name: '可读写' }))
+  fireEvent.click(screen.getByRole('radio', { name: '负责人能看到的内容' }))
+  expect(screen.getByText(/私密.*所有标题.*所有人.*谁能看到我的内容.*应用名/).getAttribute('aria-live')).toBe('polite')
+  await click('创建对接')
   await screen.findByLabelText('密钥')
   expect(created).toEqual({ name: app.name, role: 'manager', access: 'write' })
+  await click('关闭')
+  expect(screen.getAllByRole('dialog')).toHaveLength(2)
+  await click('仍然关闭')
+  expect(screen.queryByDisplayValue(token)).toBeNull()
+  await go('#settings/visibility')
+  await screen.findByText(/应用 日报助手/)
+  await go('#tasks')
   expect(await screen.findByText(/公司负责人（周航、应用 日报助手）可见/)).toBeTruthy()
 })
 
@@ -137,7 +170,7 @@ it('重新生成密钥先确认，复制失败时按 Escape 或点背景都只�
     'GET /api/apps': load,
     'GET /api/me': () => renew.mock.calls.length ? { ...me, canSeeMe: [...me.canSeeMe, { ...viewer, name: longName.name }] } : me,
     ['POST /api/apps/' + app.id + '/key']: renew,
-  }, '#settings')
+  }, '#settings/apps')
   vi.stubGlobal('navigator', { userAgent: navigator.userAgent, clipboard: { writeText: async () => { throw new Error() } } })
   render(<App />)
   await click('重新生成密钥')
@@ -150,7 +183,7 @@ it('重新生成密钥先确认，复制失败时按 Escape 或点背景都只�
   const dialog = within(screen.getByRole('dialog', { name: '对接密钥' }))
   expect(dialog.getByText(longName.name)).toBeTruthy()
   expect(renew).toHaveBeenCalledOnce()
-  await screen.findByText('应用 ' + longName.name, { exact: false })
+  expect(fetcher.mock.calls.filter(([path]) => path === '/api/me')).toHaveLength(2)
   load.mockReturnValue([])
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   expect(screen.queryByText('重新生成密钥')).toBeNull()
@@ -166,6 +199,8 @@ it('重新生成密钥先确认，复制失败时按 Escape 或点背景都只�
   await click('仍然关闭')
   expect(screen.queryByDisplayValue(token)).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
+  await go('#settings/visibility')
+  await screen.findByText('应用 ' + longName.name, { exact: false })
   checkHeaders(fetcher)
 })
 
@@ -176,28 +211,70 @@ it('停用前确认，停用和启用后同步更新应用和可见范围', asyn
     'GET /api/apps': () => [current],
     'GET /api/me': () => current.active ? { ...me, canSeeMe: [...me.canSeeMe, viewer] } : me,
     ['PATCH /api/apps/' + app.id]: update,
-  }, '#settings')
+  }, '#settings/apps')
   render(<App />)
-  const panel = within((await screen.findByText('对接其他产品')).closest('section')!)
+  const panel = within((await screen.findByRole('heading', { name: '对接列表' })).closest('section')!)
   const disable = await panel.findByRole('button', { name: '停用' })
   fireEvent.click(disable)
+  expect(screen.getByRole('dialog').textContent).toContain('停用后，「日报助手」将立即失去访问权限。')
   await click('先不停用')
   expect(update).not.toHaveBeenCalled()
   fireEvent.click(disable)
   await click('停用对接')
-  const enable = await panel.findByRole('button', { name: '启用' })
+  await panel.findByRole('button', { name: '启用' })
+  expect(screen.getByRole('heading', { level: 1, name: '还没有对接其他产品' })).toBeTruthy()
+  await go('#settings/visibility')
+  await screen.findByText(other.name)
   expect(screen.queryByText(/应用 日报助手/)).toBeNull()
-  fireEvent.click(enable)
+  await go('#settings/apps')
+  await click('启用')
+  await screen.findByRole('heading', { level: 1, name: '1 个产品正在对接' })
+  await go('#settings/visibility')
   await screen.findByText(/应用 日报助手/)
   expect(update.mock.calls.map(([body]) => body)).toEqual([{ active: false }, { active: true }])
   checkHeaders(fetcher)
 })
 
 it('普通成员在设置和新建任务时都能看到带应用标记的名称', async () => {
-  fake({}, '#settings', { ...me, role: 'member', canSeeMe: [{ ...other, app: false }, viewer] })
+  fake({}, '#settings/visibility', { ...me, role: 'member', canSeeMe: [{ ...other, app: false }, viewer] })
   render(<App />)
+  await screen.findByText(/应用 日报助手/)
+  await go('#tasks')
   await screen.findByText(/公司负责人（周航、应用 日报助手）可见/)
-  await click('任务')
   await click('新建任务')
   expect(within(screen.getByRole('dialog')).getByText(/公司负责人（周航、应用 日报助手）可以看到/)).toBeTruthy()
+})
+
+it('读取对接失败时不显示数量，重试后只统计已启用且未过期的产品', async () => {
+  const load = vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue([
+    app, { ...app, id: crypto.randomUUID(), name: '知识助手' },
+  ])
+  fake({ 'GET /api/apps': load }, '#settings/apps')
+  render(<App />)
+  await screen.findByText('没有读到对接列表')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('对接其他产品')
+  await click('重新读取')
+  expect(await screen.findByRole('heading', { level: 1, name: '2 个产品正在对接' })).toBeTruthy()
+})
+
+it('创建失败保留名称和权限，关闭前询问是否放弃，重试成功才展示密钥', async () => {
+  const create = vi.fn().mockRejectedValueOnce(new Error('创建对接失败，请重试。'))
+    .mockResolvedValueOnce({ app: { ...app, access: 'write' }, token })
+  fake({ 'POST /api/apps': create }, '#settings/apps')
+  render(<App />)
+  await click('新建对接')
+  fireEvent.change(screen.getByLabelText('名称'), { target: { value: app.name } })
+  fireEvent.click(screen.getByRole('radio', { name: '可读写' }))
+  await click('创建对接')
+  expect((await screen.findByRole('alert')).textContent).toContain('创建对接失败，请重试。')
+  expect(screen.queryByLabelText('密钥')).toBeNull()
+  await click('关闭')
+  await click('继续编辑')
+  expect(screen.getByDisplayValue(app.name)).toBeTruthy()
+  expect(screen.getByRole('radio', { name: '可读写', checked: true })).toBeTruthy()
+  await click('创建对接')
+  expect(await screen.findByDisplayValue(token)).toBeTruthy()
+  expect(create.mock.calls.map(([body]) => body)).toEqual([
+    { name: app.name, role: 'member', access: 'write' }, { name: app.name, role: 'member', access: 'write' },
+  ])
 })

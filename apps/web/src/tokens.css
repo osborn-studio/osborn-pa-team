@@ -32,7 +32,7 @@
   --os-fast:120ms; --os-slow:200ms;
   color-scheme:light;
 }
-@media (prefers-color-scheme:dark){:root{
+[data-theme="dark"]{
   --os-bg:#0F1217; --os-surface:#181C23; --os-sunken:#1F242D; --os-hover:#282E39; --os-selected:#1E2B4D;
   --os-line:#343B47; --os-line-control:#8A94A4;
   --os-ink:#EEF1F5; --os-ink-2:#BCC4D0; --os-ink-3:#A3ACBA;
@@ -46,7 +46,7 @@
   --os-sys-pa:#EEF1F5; --os-on-sys:#14181F;
   --os-shadow:0 12px 40px rgba(0,0,0,.6);
   color-scheme:dark;
-}}
+}
 /* 手机：控件变大，字号只动正文和输入 */
 @media (max-width:760px){:root{--os-ctl:44px;--os-ctl-s:44px;--os-row:60px;--os-t-md:16px;--os-t-2xl:26px;--os-t-xl:22px}}
 @media (prefers-reduced-motion:reduce){:root{--os-fast:0ms;--os-slow:0ms}}
