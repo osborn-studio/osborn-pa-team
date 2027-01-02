@@ -216,7 +216,7 @@ it('流程 C 一次确认，逾期优先，按展示的三个不重叠时间依�
   expect(chosen(third)).toBe('明天 10:00–10:30')
   await click(finish)
   const result = await screen.findByRole('heading', { name: '今天结束了，3 件排到后面' })
-  expect(document.activeElement).toBe(result)
+  await waitFor(() => expect(document.activeElement).toBe(result))
   expect(writes(fetcher)).toEqual([
     ['POST /api/blocks', { taskId: first.id, ...span(friday, '09:00', '09:30') }],
     ['POST /api/blocks', { taskId: second.id, ...span(friday, '09:30', '10:00') }],
@@ -248,6 +248,60 @@ it('空档向上对齐到一刻钟，换空档、换天和先不排都会重新�
     ['POST /api/blocks', { taskId: first.id, ...span(friday, '14:00', '14:30') }],
     ['POST /api/blocks', { taskId: third.id, ...span(monday, '09:15', '09:45') }],
   ])
+})
+
+it('隔天切回时按当前时间裁剪空档，保留原清单和其他选择', async () => {
+  const fetcher = open()
+  await screen.findByRole('button', { name: finish })
+  choose(second, '先不排')
+  choose(third, /周一 9:00/)
+  vi.setSystemTime(at(friday, '10:00'))
+  fireEvent(document, new Event('visibilitychange'))
+  expect(chosen(first)).toBe('今天 10:15–10:45')
+  expect([chosen(second), chosen(third)]).toEqual(['先不排', '1 月 11 日，周一 9:00–9:30'])
+  vi.setSystemTime(at(friday, '11:31'))
+  fireEvent(document, new Event('visibilitychange'))
+  expect(chosen(first)).toBe('先不排')
+  expect(within(answer(first)).queryByRole('option', { name: /^今天 \d/ })).toBeNull()
+  expect(screen.getAllByText('今天没有空档').length).toBeGreaterThan(0)
+  expect(fetcher).toHaveBeenCalledTimes(4)
+})
+
+it.each(['一次处理全部', '逐件处理'])('%s提交前即使没收到可见事件也重算过期的选项', async mode => {
+  const fetcher = open({ dueTasks: [first, second] }, {}, day => [slot(day, '09:00', '09:30'), slot(day, '10:00', '12:00')])
+  await screen.findByRole('combobox', { name: /核对报价/ })
+  choose(second, '先不排')
+  if (mode === '逐件处理') await click(mode)
+  vi.setSystemTime(at(friday, '10:04'))
+  await click(mode === '逐件处理' ? '排到明天 9:00–9:30' : '排好这 1 件并结束今天')
+  await screen.findByRole('button', { name: '撤回' })
+  expect(writes(fetcher)).toEqual([['POST /api/blocks', { taskId: first.id, ...span(friday, '10:15', '10:45') }]])
+})
+
+it('批量保存中时间前进，余下任务按顺序重新分配，不重叠', async () => {
+  const fetcher = open({}, {
+    'POST /api/blocks': body => {
+      vi.setSystemTime(at(friday, '09:47'))
+      return created(body)
+    },
+  })
+  await click(finish)
+  await screen.findByRole('heading', { name: '今天结束了，3 件排到后面' })
+  expect(writes(fetcher)).toEqual([
+    ['POST /api/blocks', { taskId: first.id, ...span(friday, '09:00', '09:30') }],
+    ['POST /api/blocks', { taskId: second.id, ...span(friday, '10:00', '10:30') }],
+    ['POST /api/blocks', { taskId: third.id, ...span(friday, '10:30', '11:00') }],
+  ])
+})
+
+it('确认时最后的空档已过，留在清单说明没有空档', async () => {
+  const fetcher = open({ dueTasks: [first] })
+  await screen.findByRole('combobox')
+  vi.setSystemTime(at(friday, '11:40'))
+  await click('排好这 1 件并结束今天')
+  await screen.findByText('今天没有空档')
+  expect(chosen(first)).toBe('先不排')
+  expect(writes(fetcher)).toEqual([])
 })
 
 it('明天的空档用完后默认先不排，绝不自行延到下周', async () => {
@@ -802,6 +856,52 @@ it.each([at(date, '16:01'), at(friday, '00:01')])('移动安排时丢失响应�
   await click('重试')
   await screen.findByText(/已经排好/)
   expect(writes(fetcher)).toEqual([[path, { version: 7, ...span(friday, '09:00', '10:00') }]])
+})
+
+it('明确拒绝的写入重试时重新选空档，换时间也换键', async () => {
+  const save = vi.fn().mockReturnValueOnce(Response.json({
+    error: { code: 'rate_limited', message: '请稍后重试' },
+  }, { status: 429 })).mockImplementation(created)
+  const fetcher = open({ dueTasks: [first] }, { 'POST /api/blocks': save })
+  await click('排好这 1 件并结束今天')
+  await screen.findByText(/请稍后重试/)
+  vi.setSystemTime(at(friday, '10:01'))
+  await click('重试')
+  await screen.findByRole('heading', { name: '今天结束了，1 件排到后面' })
+  expect(writes(fetcher)[1]).toEqual(['POST /api/blocks', { taskId: first.id, ...span(friday, '10:15', '10:45') }])
+  const keys = save.mock.calls.map(([, , init]) => new Headers(init.headers).get('Idempotency-Key'))
+  expect(keys[1]).not.toBe(keys[0])
+})
+
+it.each(['已经移动', '查询时过期', '冲突后补建'])('移动答复丢失且目标时间已过，先原样重试，补建另用新键（%s）', async scenario => {
+  const changed = scenario === '冲突后补建'
+  const moving = block(first)
+  const path = 'PATCH /api/blocks/' + moving.id
+  const move = vi.fn().mockRejectedValueOnce(new Error('响应丢失')).mockImplementationOnce(body =>
+    changed ? stale({ ...moving, version: 8 }) : { ...moving, ...UpdateBlock.parse(body), version: 8, overlaps: [] })
+  const fetcher = open({ dueTasks: [first], blocks: [moving] }, {
+    [path]: move, ['GET /api/tasks/' + first.id]: () => {
+      vi.setSystemTime(at(friday, '10:01'))
+      return first
+    },
+  })
+  await click('排好这 1 件并结束今天')
+  await screen.findByText(/响应丢失/)
+  vi.setSystemTime(at(friday, scenario === '查询时过期' ? '08:59' : '10:01'))
+  await click('重试')
+  if (changed) await click('仍然处理')
+  await screen.findByRole('heading', { name: '今天结束了，1 件排到后面' })
+  const patch = [path, { version: 7, ...span(friday, '09:00', '10:00') }]
+  const post = ['POST /api/blocks', { taskId: first.id, ...span(friday, '10:15', '10:45') }]
+  expect(writes(fetcher)).toEqual(changed ? [patch, patch, post] : [patch, patch])
+  const keys = fetcher.mock.calls.flatMap(([, init]) => init?.method === 'GET' ? []
+    : [new Headers(init?.headers).get('Idempotency-Key')])
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  if (changed) {
+    expect(keys[2]).toBeTruthy()
+    expect(keys[2]).not.toBe(keys[0])
+  }
 })
 
 it('周五结束今天排到周一，完整显示日期，撤回后再次排期用新的防重复编号', async () => {

@@ -7,7 +7,7 @@ const types = {
   T: ['tasks', '任务'], G: ['goals', '目标'], P: ['projects', '项目'], O: ['okr', 'OKR'],
 } as const
 
-function Results({ q, close }: { q: string, close: () => void }) {
+function Results({ q, close, fromDraft }: { q: string, close: () => void, fromDraft: boolean }) {
   const state = useLoad('GET /api/search', { query: { q } })
   if (!state.data || state.error) return <Load state={state} what="查找结果" />
   const { items, nextCursor } = state.data
@@ -21,7 +21,8 @@ function Results({ q, close }: { q: string, close: () => void }) {
     <ul className="shell-results">{items.map(item => {
       const [page, label] = types[item.ref[0] as keyof typeof types]
       return <li key={item.ref}>
-        <a className="li" href={'#' + page + '/' + item.ref} onClick={e => {
+        <a className="li" href={'#' + page + '/' + item.ref}
+          data-direct-record={fromDraft && page !== 'projects' ? '' : undefined} onClick={e => {
           if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) close()
         }}>
           <span className="shell-seal" aria-hidden="true">程</span>
@@ -34,6 +35,8 @@ function Results({ q, close }: { q: string, close: () => void }) {
 }
 
 export function Find({ close }: { close: () => void }) {
+  // Capture the calendar entry before Find creates its own.
+  const [fromDraft] = useState(() => location.hash === '#cal' && !!history.state?.ospaPanel)
   const [text, setText] = useState('')
   const [composing, setComposing] = useState(false)
   const [query, setQuery] = useState('')
@@ -55,7 +58,7 @@ export function Find({ close }: { close: () => void }) {
           setQuery('')
         }} />
       {!text.trim() && <p className="meta">输入名称或编号，查找任务、目标、项目和 OKR。</p>}
-      {query && <Results q={query} close={close} />}
+      {query && <Results q={query} close={close} fromDraft={fromDraft} />}
     </div>
   </Dialog>
 }

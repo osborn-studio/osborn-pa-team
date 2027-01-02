@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { CalendarState, UserCode, Uuid, type Me } from '@ospa/contract'
 import { loginUrl, message, refresh, request, RequestError, withLarkMeta } from './api'
 import { session } from './storage'
@@ -61,7 +61,7 @@ export function App() {
   const { notify, toast } = useNotice()
   const [attempt, setAttempt] = useState(0)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!me || cli !== null) document.title = (me ? '命令行登录' : '登录') + ' · Osborn PA 团队版'
   }, [me, cli])
 

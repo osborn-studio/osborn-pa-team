@@ -488,6 +488,16 @@ td { height: var(--os-row) }
 
 /* 对话框、侧栏、变化表 */
 html[data-dialog] body { overflow: hidden }
+/* 旧版 WebView 中 dialog 是普通元素。弹窗依次挂到 body 末尾，同层的后一个在上方。 */
+dialog:where([data-fallback]) {
+  display: block;
+  position: fixed;
+  inset: 0;
+  height: fit-content;
+  z-index: 51;
+  overflow: auto;
+}
+dialog[data-fallback]:not([open]) { display: none }
 dialog {
   width: var(--dialog-width, var(--os-dialog));
   max-width: calc(100% - 2 * var(--os-s4));

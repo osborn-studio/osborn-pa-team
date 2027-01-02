@@ -468,7 +468,17 @@ it('130 个目标按时间看，首屏就列出所有有目标的组和完整计
     ...goal, id: crypto.randomUUID(), ref: 'G-' + (i + 1), title: '目标 ' + (i + 1),
     bucket: i < 110 ? 'today' : i < 129 ? 'next_week' : 'inbox',
   }))
-  fake({ 'GET /api/goals': () => list(...items) }, '#goals')
+  const next = items[110]!
+  let done = false
+  const saved = { ...next, status: 'done', version: 2, doneAt: now }
+  let finish!: () => void
+  fake({
+    'GET /api/goals': () => list(...items.filter(g => !done || g !== next)),
+    ['PATCH /api/goals/' + next.id]: () => { done = true; return saved },
+    ['GET /api/goals/' + next.id]: () => new Promise(resolve => {
+      finish = () => resolve({ ...saved, children: [], tasks: [], blocks: [] })
+    }),
+  }, '#goals')
   render(<Account value={me}><Goals /></Account>)
   await screen.findByRole('heading', { name: '110 个目标今天要推进' })
   const groups = () => screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)
@@ -477,8 +487,17 @@ it('130 个目标按时间看，首屏就列出所有有目标的组和完整计
   expect(screen.getByText('目标 111')).toBeTruthy()
   expect(screen.getByText('目标 130')).toBeTruthy()
   expect(screen.getAllByRole('listitem')).toHaveLength(100)
-  await click('再显示 30 件')
-  expect(groups()).toEqual(['今天 110', '下周 19', '收件箱 1'])
+  expect(screen.getByText('再显示 30 件')).toBeTruthy()
+  const check = screen.getByLabelText('完成目标：目标 111')
+  await act(async () => fireEvent.click(check))
+  expect(groups()).toEqual(['今天 110', '下周 18', '收件箱 1'])
+  expect(screen.getByText('目标 112')).toBeTruthy()
+  await act(async () => finish())
+  expect(screen.getByLabelText('取消完成目标：目标 111')).toBe(check)
+  expect(screen.getByText('目标 112')).toBeTruthy()
+  expect(screen.getAllByRole('listitem')).toHaveLength(101)
+  await click('再显示 29 件')
+  expect(groups()).toEqual(['今天 110', '下周 18', '收件箱 1'])
   expect(screen.getAllByText(/^目标 \d+$/).map(row => row.textContent)).toEqual(items.map(g => g.title))
   expect(screen.queryByRole('button', { name: /再显示/ })).toBeNull()
 })

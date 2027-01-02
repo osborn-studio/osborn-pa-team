@@ -12,7 +12,7 @@ type Planned = Extract<Block, { busyOnly: false }>
 type Item = { task: Task, block?: Planned }
 type Answer = 'done' | 'cancelled' | 'skip' | FreeSlot
 type Choice = { value: string, label: string, answer: Answer, note?: string }
-type Job = Item & { answer: Answer }
+type Job = Item & { answer: Answer, retryKey?: string }
 type Result = Job & {
   saved?: BlockWrite
   undo?: () => Promise<Item>
@@ -106,16 +106,27 @@ function dayChoices(date: string, free: Stretch[], length: number) {
   return full.concat(short)
 }
 
-function plan(items: Item[], days: string[], slots: FreeSlot[], picks: Record<string, string>,
-  results: Result[], now: number) {
-  let free = slots.map(s => ({ key: s.start, date: dayOf(s.start), start: Date.parse(s.start), end: Date.parse(s.end) }))
-    .sort((a, b) => a.start - b.start)
+function available(slots: FreeSlot[], results: Result[], now: number) {
+  // 保留空档编号供已选答案匹配。当前一刻已经开始，向上对齐时要跳过它。
+  let free = slots.map(s => ({
+    key: s.start, date: dayOf(s.start), start: Math.max(Date.parse(s.start), now + 1), end: Date.parse(s.end),
+  })).sort((a, b) => a.start - b.start)
   for (const result of results) {
     if (typeof result.answer === 'object' && !result.handled && !result.undone) free = reserve(free, result.answer)
   }
+  return free
+}
+
+function lengthOf(block?: Planned) {
+  return block ? Date.parse(block.end) - Date.parse(block.start) : halfHour
+}
+
+function plan(items: Item[], days: string[], slots: FreeSlot[], picks: Record<string, string>, results: Result[]) {
+  const now = Date.now()
+  let free = available(slots, results, now)
   return items.map(({ task, block }) => {
     if (block && Date.parse(block.start) <= now) block = undefined
-    const length = block ? Date.parse(block.end) - Date.parse(block.start) : halfHour
+    const length = lengthOf(block)
     const byDay = days.map(date => dayChoices(date, free, length))
     const first = byDay[0]?.[0]
     const options = byDay.flat()
@@ -184,21 +195,39 @@ function handledByOthers(task: Task, before: Task) {
   return isDone(task) || task.status === 'cancelled' || task.assignee.id !== before.assignee.id
 }
 
-async function process(job: Job, key: string, date: string): Promise<Result> {
+async function process({ task, block, answer, retryKey }: Job, date: string, slots: FreeSlot[],
+  reserved: Result[]): Promise<Result | undefined> {
+  let job: Job = { task, block, answer }
+  let key = retryKey
   const handled = '已经由别人处理，不用再做'
   const readTask = () => request('GET /api/tasks/:id', { params: { id: job.task.id } })
   try {
-    // 等待或重试期间原时段可能已开始。先核实上次移动是否已成功，不能直接补建。
-    if (typeof job.answer === 'object' && job.block && Date.parse(job.block.start) <= Date.now()) {
-      const task = await readTask()
-      if (handledByOthers(task, job.task)) return { ...job, handled }
-      if (task.nextBlockAt && dayOf(task.nextBlockAt) > date) return { ...job, handled: '已经排好，不用再排' }
-      return await write({ task, answer: job.answer }, key)
+    // 目标时间一过，nextBlockAt 就不能证明上次移动是否成功。用原请求和原键取回答复。
+    if (typeof answer === 'object' && block && Date.parse(block.start) <= Date.now() &&
+        (!key || Date.parse(answer.start) > Date.now())) {
+      const current = await readTask()
+      if (handledByOthers(current, task)) return { ...job, handled }
+      if (current.nextBlockAt && dayOf(current.nextBlockAt) > date) return { ...job, handled: '已经排好，不用再排' }
+      if (!key) job = { task: current, answer }
     }
+    if (!key && typeof answer === 'object') {
+      // 逐件写入前再看时钟，前一件顺延后也不能占用同一段时间。
+      const free = available(slots, reserved, Date.now())
+      const start = Date.parse(answer.start), end = Date.parse(answer.end)
+      if (!free.some(gap => gap.start <= start && gap.end >= end)) {
+        const next = dayChoices(dayOf(answer.start), free, lengthOf(job.block))[0]
+        if (!next) return
+        job = { ...job, answer: next.answer }
+      }
+    }
+    key ??= crypto.randomUUID()
     return await write(job, key)
   } catch (error) {
     if (signedOut(error)) throw error
-    if (!(error instanceof RequestError && error.detail.code === 'conflict')) return { ...job, error: message(error) }
+    if (!(error instanceof RequestError && error.detail.code === 'conflict')) {
+      const uncertain = !(error instanceof RequestError) || error.detail.code === 'internal'
+      return { ...job, retryKey: uncertain ? key : retryKey, error: message(error) }
+    }
     try {
       const task = await readTask()
       if (handledByOthers(task, job.task)) return { ...job, handled }
@@ -227,12 +256,11 @@ function summary(changes: Result[]) {
     dropped && '放弃 ' + dropped + ' 件'].filter(Boolean).join('，')
 }
 
-function useProcessing(initial: Item[], date: string) {
+function useProcessing(initial: Item[], date: string, slots: FreeSlot[]) {
   const notify = useContext(Notify)
   const [items, setItems] = useState(initial)
   const [results, setResults] = useState<Result[]>([])
   const [progress, setProgress] = useState('')
-  const keys = useRef(new Map<string, string>())
   const running = useRef(false)
 
   async function run(jobs: Job[]) {
@@ -240,16 +268,21 @@ function useProcessing(initial: Item[], date: string) {
     running.current = true
     const count = jobs.filter(j => j.answer !== 'skip').length
     const batch: Result[] = []
+    const reserved = results.filter(r => !jobs.some(job => job.task.id === r.task.id))
     let index = 0
     try {
-      for (const { task, block, answer } of jobs) {
+      for (const job of jobs) {
+        const { task, block, answer } = job
         if (answer !== 'skip') setProgress('正在处理 ' + ++index + '/' + count)
-        const input = JSON.stringify([task.id, answer, block?.id, block?.version, task.version])
-        const key = keys.current.get(input) ?? crypto.randomUUID()
-        keys.current.set(input, key)
-        const result = await process({ task, block, answer }, key, date)
-        if (!result.error) keys.current.delete(input)
+        const result = await process(job, date, slots, reserved)
+        if (!result) {
+          if (results.some(r => r.task.id === task.id) && typeof answer === 'object') {
+            batch.push({ task, block, answer, handled: dayName(dayOf(answer.start)) + '没有空档' })
+          }
+          break
+        }
         batch.push(result)
+        reserved.push(result)
       }
     } catch (error) {
       if (!signedOut(error)) throw error
@@ -261,7 +294,7 @@ function useProcessing(initial: Item[], date: string) {
     const byId = new Map(batch.map(r => [r.task.id, r]))
     const previous = new Map(results.map(r => [r.task.id, r]))
     setResults(items.flatMap(({ task }) => byId.get(task.id) ?? previous.get(task.id) ?? []))
-    if (count) refresh()
+    if (count && batch.length) refresh()
 
     const changes = batch.filter(r => !r.error && !r.handled && r.answer !== 'skip')
     if (!changes.length) {
@@ -435,14 +468,14 @@ function preview(rows: Row[]) {
   return date ? '会在' + inlineDate(dayName(date)) + '的日历里留出时间。' : ''
 }
 
-function Review({ initial, date, now, days, future, goals }: {
-  initial: Item[], date: string, now: number, days: string[], future: ReturnType<typeof useDay>[], goals: Goal[]
+function Review({ initial, date, days, future, goals }: {
+  initial: Item[], date: string, days: string[], future: ReturnType<typeof useDay>[], goals: Goal[]
 }) {
   const me = useMe()
   const [mode, setMode] = useState<typeof modes[number]>(modes[0])
   const [picks, setPicks] = useState<Record<string, string>>({})
-  const { items, results, progress, run } = useProcessing(initial, date)
   const slots = future.flatMap(day => day.data?.freeSlots ?? [])
+  const { items, results, progress, run } = useProcessing(initial, date, slots)
   // nextBlockAt 可能只指向今天尚未开始的一段，已读取的以后安排也要检查。
   const later = new Map<string, string>()
   for (const day of future) {
@@ -460,7 +493,7 @@ function Review({ initial, date, now, days, future, goals }: {
     if (start) arranged.push({ ...task, nextBlockAt: start })
     else pending.push(item)
   }
-  const rows = plan(pending, days, slots, picks, results, now)
+  const rows = plan(pending, days, slots, picks, results)
   const current = rows[0]
   const firstDay = dayName(days[0]!)
   const noRoom = future[0]?.data ? firstDay + '没有空档' : ''
@@ -532,7 +565,7 @@ function ReadItems({ data, ready }: { data: Today, ready: (items: Item[]) => voi
   return <CloseLoad state={{ error: slow && missing ? '请检查网络和查看权限。' : '', retry: refresh }} what="关联任务" />
 }
 
-function Prepare({ data, now }: { data: Today, now: number }) {
+function Prepare({ data }: { data: Today }) {
   const me = useMe()
   const days = workdays(data.date)
   const future = [useDay(days[0]!), useDay(days[1]!), useDay(days[2]!)]
@@ -541,18 +574,17 @@ function Prepare({ data, now }: { data: Today, now: number }) {
   const loading = future.find(day => day.initialLoad)
   if (loading) return <CloseLoad state={loading} what="空档" />
   const goals = data.goals.filter(g => g.owner.id === me.id && g.status === 'open' && g.bucket === 'today')
-  return <Review initial={initial} date={data.date} now={now} days={days} future={future} goals={goals} />
+  return <Review initial={initial} date={data.date} days={days} future={future} goals={goals} />
 }
 
 export function Close() {
-  const now = useNow()
-  const current = dayOf(now)
+  const current = dayOf(useNow())
   const [date] = useState(current)
   const state = useDay(date)
   return <div className="close-page">
     <a href="#today" className="close-back"><Icon name="left" />今日</a>
     {date !== current && <p className="meta" role="status">仍在处理 {calendarDate(date, current)}的任务。</p>}
-    {state.data ? <Prepare data={state.data} now={now} />
+    {state.data ? <Prepare data={state.data} />
       : <CloseLoad state={state} what="今天的安排和任务" />}
   </div>
 }

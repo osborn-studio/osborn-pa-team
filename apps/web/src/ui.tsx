@@ -251,7 +251,7 @@ function topDialog() {
 let returningPanel: string | undefined
 const activePanels = new Set<string>()
 
-export function panelHistory(path: string, onBack: (stay: () => void) => void, dialog?: HTMLDialogElement) {
+function panelHistory(path: string, onBack: (stay: () => void) => void, dialog?: HTMLDialogElement) {
   const opener = document.activeElement
   const previous = history.state?.ospaPanel
   const id = crypto.randomUUID()
@@ -308,7 +308,7 @@ export function panelHistory(path: string, onBack: (stay: () => void) => void, d
       removeEntry(id)
     })
   }
-  return { push, release }
+  return { push, release, ownsEntry }
 }
 
 function pageLink(event: MouseEvent | React.MouseEvent<HTMLDialogElement>) {
@@ -318,39 +318,34 @@ function pageLink(event: MouseEvent | React.MouseEvent<HTMLDialogElement>) {
     link.href !== location.href) return link
 }
 
+function replaceDestination(link: HTMLAnchorElement) {
+  location.replace(link.href)
+  // A search result with its own URL already has a Back stop. Don't add another for its editor.
+  if (link.hasAttribute('data-direct-record')) history.replaceState({ ospaRecord: link.href }, '')
+}
+
 // A hash link uses the panel's entry for its destination, even if it also closes the panel.
 export function replacePanelLink(event: MouseEvent | React.MouseEvent<HTMLDialogElement>) {
   const link = pageLink(event)
   if (link && link.href.split('#')[0] === location.href.split('#')[0]) {
     event.preventDefault()
-    location.replace(link.href)
+    replaceDestination(link)
   }
 }
 
 type ModalProps = { title: string, onClose: () => void, children: ReactNode, busy?: boolean, side?: boolean }
-export function Dialog({
-  title, onClose, children, busy, closeOnBackdrop, side, existing, initiallyEdited = false, question,
-}: ModalProps & {
-  closeOnBackdrop?: boolean
-  existing?: boolean
-  initiallyEdited?: boolean
-  question?: { action: string, cancel: string, text: ReactNode }
+type Question = { action: string, cancel: string, text: ReactNode }
+
+export function usePanelNavigation({ ref, side, edited, clear, question, busy, onClose }: {
+  ref?: React.RefObject<HTMLDialogElement | null>, side?: boolean, edited: boolean, clear: () => void,
+  question?: Question, busy?: boolean, onClose: () => void,
 }) {
-  usePageFlag('dialog')
-  const id = useId()
-  const ref = useRef<HTMLDialogElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const composing = useRef(false)
-  const [edited, setEdited] = useState(initiallyEdited)
   const changed = edited || !!question
   // A replacement dialog may mount before the previous panel's entry is released.
   const [page] = useState(() => {
     const { ospaPanel, ...rest } = history.state ?? {}
     return ospaPanel ? rest : history.state
   })
-  const mobile = useMobile()
-  const back = side && mobile
-  const [focusHeading] = useState(() => existing && (mobile || globalThis.matchMedia?.('(pointer: coarse)').matches))
   const { ask, askDiscard, question: confirmation } = useQuestion()
   function discard(proceed: () => void) {
     if (question) ask(question.action, question.cancel, question.text, proceed)
@@ -363,13 +358,14 @@ export function Dialog({
   }
   const hasChanges = useEffectEvent(() => changed)
   const confirmNavigation = useEffectEvent((proceed: () => void) => {
+    if (!changed) return proceed()
     discard(() => {
       if (question) {
         // The navigation consumes this entry. Don't also go back on unmount.
         history.replaceState(page, '')
         flushSync(onClose)
       } else {
-        flushSync(() => setEdited(false))
+        flushSync(clear)
       }
       proceed()
     })
@@ -381,22 +377,32 @@ export function Dialog({
   // A one-time key also needs a same-page Back stop, even on a direct visit.
   const guardBack = !!(side || question)
   useLayoutEffect(() => {
-    const dialog = ref.current!
+    const dialog = ref?.current ?? undefined
     const path = location.href
-    const panel = guardBack && panelHistory(path, browserBack, dialog)
+    const panel = guardBack && page?.ospaRecord !== path && panelHistory(path, browserBack, dialog)
     function warn(event: Event) {
       if (hasChanges()) event.preventDefault()
     }
     function follow(event: MouseEvent) {
-      if (!hasChanges()) return
       const link = pageLink(event)
-      if (!link || dialog !== topDialog()) return
+      if (!link) return
+      const top = topDialog()
+      const covered = !dialog && panel && !panel.ownsEntry() && top?.contains(link) && !top.hasAttribute('data-unsaved')
+      if (!covered && (!hasChanges() || dialog !== top)) return
       // Ask before the link adds a history entry or its handler closes this dialog.
       event.preventDefault()
       event.stopPropagation()
       confirmNavigation(() => {
+        if (covered) {
+          // Mine and Find have their own entry above the draft. Pop it before replacing the draft.
+          window.addEventListener('popstate', () => {
+            if (panel.ownsEntry()) replaceDestination(link)
+          }, { once: true })
+          history.back()
+          return
+        }
         if (panel && !side) return location.replace(link.href)
-        if (!side || dialog.contains(link)) return link.click()
+        if (!side || dialog?.contains(link)) return link.click()
         // Outside links don't bubble through the panel. Honor their handlers before replacing its entry.
         window.addEventListener('click', replacePanelLink)
         try {
@@ -412,6 +418,10 @@ export function Dialog({
       // Back can skip the page under a panel. Leave the reached entry intact.
       history.pushState(page, '', path)
       if (panel) panel.push()
+      const top = topDialog()
+      if (!dialog && top?.matches('.side:not([data-unsaved])')) {
+        flushSync(() => top.dispatchEvent(new Event('cancel', { cancelable: true })))
+      }
       if (dialog !== topDialog()) return
       confirmNavigation(() => history.go(panel ? -2 : -1))
     }
@@ -424,7 +434,30 @@ export function Dialog({
       window.removeEventListener('click', follow, true)
       window.removeEventListener('hashchange', leaving, true)
     }
-  }, [guardBack, side])
+  }, [guardBack, side, ref])
+  return { close, changed, confirmation }
+}
+
+export function Dialog({
+  title, onClose, children, busy, closeOnBackdrop, side, existing, initiallyEdited = false, question,
+}: ModalProps & {
+  closeOnBackdrop?: boolean
+  existing?: boolean
+  initiallyEdited?: boolean
+  question?: Question
+}) {
+  usePageFlag('dialog')
+  const id = useId()
+  const ref = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const composing = useRef(false)
+  const [edited, setEdited] = useState(initiallyEdited)
+  const mobile = useMobile()
+  const back = side && mobile
+  const [focusHeading] = useState(() => existing && (mobile || globalThis.matchMedia?.('(pointer: coarse)').matches))
+  const { close, changed, confirmation } = usePanelNavigation({
+    ref, side, edited, clear: () => setEdited(false), question, busy, onClose,
+  })
   useLayoutEffect(() => {
     const dialog = ref.current!
     const previous = document.activeElement
@@ -446,7 +479,11 @@ export function Dialog({
     }
     if (!('inert' in HTMLElement.prototype)) document.addEventListener('keydown', guardTab, true)
     if (dialog.showModal) dialog.showModal()
-    else dialog.open = true
+    else {
+      dialog.setAttribute('data-fallback', '')
+      dialog.setAttribute('role', 'dialog')
+      dialog.setAttribute('open', '')
+    }
     const controls = dialogControls(dialog)
     const body = controls.filter(control => !control.closest('dialog > header'))
     const field = side && body.find(control => control.matches(
@@ -457,8 +494,10 @@ export function Dialog({
     return () => {
       observer.disconnect()
       document.removeEventListener('keydown', guardTab, true)
-      if (dialog.close) dialog.close()
-      else dialog.dispatchEvent(new Event('close'))
+      if (dialog.hasAttribute('data-fallback')) {
+        dialog.removeAttribute('open')
+        dialog.dispatchEvent(new Event('close'))
+      } else dialog.close()
       if (previous instanceof HTMLElement && previous.isConnected &&
           (!side || document.activeElement === document.body || dialog.contains(document.activeElement))) previous.focus()
     }

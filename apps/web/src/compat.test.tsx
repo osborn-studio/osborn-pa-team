@@ -57,6 +57,32 @@ it('不支持关系选择器也能分辨单选、按下和停用状态', () => {
   expect(colors[3]).not.toBe(colors[0])
 })
 
+it('没有原生 dialog 时用 open 属性显示两层弹窗，关闭后不锁住页面', () => {
+  // 未知元素的 open 属性不会映射到 HTML 特性。
+  vi.spyOn(HTMLDialogElement.prototype, 'open', 'set').mockImplementation(() => {})
+  const outer = render(<Dialog title="编辑" onClose={vi.fn()}><input /></Dialog>)
+  const inner = render(<Dialog title="确认" onClose={vi.fn()}><button>继续</button></Dialog>)
+  const dialogs = document.querySelectorAll('dialog[open]')
+  expect(dialogs).toHaveLength(2)
+  const last = dialogs[1]!
+  expect(last.contains(document.activeElement)).toBe(true)
+  const style = getComputedStyle(last)
+  expect(style.display).toBe('block')
+  expect(style.position).toBe('fixed')
+  expect(style.overflow).toBe('auto')
+  expect(Number(style.zIndex)).toBeGreaterThan(50)
+  expect(Number(style.zIndex)).toBeGreaterThanOrEqual(Number(getComputedStyle(dialogs[0]!).zIndex))
+  last.removeAttribute('open')
+  expect(getComputedStyle(last).display).toBe('none')
+  last.setAttribute('open', '')
+  inner.unmount()
+  expect(last.hasAttribute('open')).toBe(false)
+  expect(getComputedStyle(document.body).overflow).toBe('hidden')
+  outer.unmount()
+  expect(document.documentElement.hasAttribute('data-dialog')).toBe(false)
+  expect(getComputedStyle(document.body).overflow).not.toBe('hidden')
+})
+
 it('无 inert 时失焦后 Tab 仍在最上层弹窗，最后一层关闭才恢复滚动', () => {
   const inert = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'inert')
   Reflect.deleteProperty(HTMLElement.prototype, 'inert')

@@ -65,8 +65,15 @@ function pageRows<T>(items: T[], limit: number, group?: (item: T) => string) {
 function useRows<T extends Work>(items: T[], read?: ReadItem<T>, group?: (item: T) => string) {
   const [limit, setLimit] = useState(100)
   const [previous, setPrevious] = useState(items)
+  const [retained, setRetained] = useState<Set<string>>()
   const rows = read ? previous : items
-  const visible = pageRows(rows, limit, group)
+  // A checked goal doesn't take an open goal's place, even while its detail is loading.
+  const paged = retained ? rows.filter(item => !retained.has(item.id)) : rows
+  let visible = pageRows(paged, limit, group)
+  if (retained) {
+    const page = new Set(visible)
+    visible = rows.filter(item => retained.has(item.id) || page.has(item))
+  }
   useLayoutEffect(() => {
     if (!read || previous === items) return
     const ids = new Set(items.map(item => item.id))
@@ -77,6 +84,7 @@ function useRows<T extends Work>(items: T[], read?: ReadItem<T>, group?: (item: 
       next.splice(index, 0, item)
       missing.push(item)
     })
+    if (group) setRetained(missing.length ? new Set(missing.map(item => item.id)) : undefined)
     setPrevious(next)
     const controller = new AbortController()
     const { signal } = controller
@@ -97,7 +105,7 @@ function useRows<T extends Work>(items: T[], read?: ReadItem<T>, group?: (item: 
     for (let i = 0; i < Math.min(6, missing.length); i++) void check(read)
     return () => controller.abort()
   }, [items, read])
-  return { rows: visible, more: <MoreRows limit={limit} setLimit={setLimit} total={rows.length} /> }
+  return { rows: visible, more: <MoreRows limit={limit} setLimit={setLimit} total={paged.length} /> }
 }
 
 // Browsers can drop keyboard focus when DoneCheck disables the input during a write.

@@ -1,4 +1,5 @@
 import { StrictMode, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Block, FreeSlot, Task } from '@ospa/contract'
@@ -62,10 +63,10 @@ async function openQuick(mobile = false, save = vi.fn()) {
   return screen.getByLabelText('任务名称')
 }
 
-async function back() {
+async function back(steps = 1) {
   await act(async () => {
     const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
-    history.back()
+    history.go(-steps)
     await popped
   })
 }
@@ -138,16 +139,22 @@ it.each(['', '   '])('更多设置只带入时段和空白名称「%s」，关�
   await expectCalendar()
 })
 
-it.each([false, true])('快速新建时点外面的导航，返回日历不会再多停一次（带名称进更多设置 %s）', async more => {
-  fake({}, '?lk_meta=mobile#today')
+async function draft(title: string) {
+  fake({
+    'GET /api/search': () => list({ id: task.id, ref: task.ref, title: task.title }, { id: block.id, ref: 'P-1', title: '项目结果' }),
+    'GET /api/tasks/T-1': () => task,
+  }, '?lk_meta=mobile#today')
   history.pushState(calendar, '', '#cal')
-  await act(async () => { render(<App />) })
+  await act(async () => { render(<StrictMode><App /></StrictMode>) })
   fireEvent.click(document.querySelector('[data-day="2027-01-05"]')!, { clientY: 30 })
   const field = screen.getByLabelText('任务名称')
-  if (more) {
-    fireEvent.change(field, { target: { value: '保留的任务' } })
-    await act(async () => click('更多设置'))
-  }
+  fireEvent.change(field, { target: { value: title } })
+  return field
+}
+
+it.each([false, true])('快速新建时点外面的导航，返回日历不会再多停一次（带名称进更多设置 %s）', async more => {
+  await draft(more ? '保留的任务' : '')
+  if (more) await act(async () => click('更多设置'))
   fireEvent.click(screen.getByRole('link', { name: '更多' }))
   if (more) {
     expect(location.hash).toBe('#cal')
@@ -156,6 +163,54 @@ it.each([false, true])('快速新建时点外面的导航，返回日历不会�
   await screen.findByRole('link', { name: '更多', current: 'page' })
   await back()
   await expectCalendar()
+})
+
+it.each([
+  ['目标', '#okr', '保留的任务'], ['设置', '#settings', '保留的任务'],
+  ['项目结果', '#projects/P-1', '保留的任务'], ['设置', '#settings', '   '],
+  [task.title, '#tasks/T-1', '保留的任务'], [task.title, '#tasks/T-1', ''],
+])('快速新建「%s」链接跳转前确认草稿，返回只经过一次日历（%s，名称「%s」）', async (name, hash, title) => {
+  const field = await draft(title)
+  if (name === '设置') {
+    // Chrome can mount Mine before the opening click reaches Quick's document listener.
+    document.body.addEventListener('click', () => flushSync(() => {}), { once: true })
+    click('我的，林晓，负责人')
+  }
+  if (name === '项目结果' || name === task.title) {
+    click('查找任务、目标、项目')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: name } })
+  }
+  const link = await screen.findByRole('link', { name: new RegExp(name) })
+  const entry = history.state
+  fireEvent.click(link)
+  if (title.trim()) {
+    expect(screen.getByRole('dialog', { name: '放弃修改？' })).toBeTruthy()
+    expect([location.hash, history.state]).toEqual(['#cal', entry])
+    click('继续编辑')
+    expect(screen.getByDisplayValue(title)).toBe(field)
+    fireEvent.click(link)
+    click('放弃修改')
+  }
+  await waitFor(() => expect(location.hash).toBe(hash))
+  if (name === task.title) await screen.findByDisplayValue(task.title)
+  else await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await back()
+  await screen.findByRole('link', { name: '排期', current: 'page' })
+  await expectCalendar()
+})
+
+it.each([false, true])('快速新建跳过日历返回，继续编辑保留名称和历史，放弃才到达原页面（打开我的 %s）', async mine => {
+  const field = await draft('跨页草稿')
+  const entry = history.state
+  if (mine) click('我的，林晓，负责人')
+  await back(mine ? 3 : 2)
+  click('继续编辑')
+  expect([location.hash, history.state]).toEqual(['#cal', entry])
+  expect(screen.getByDisplayValue('跨页草稿')).toBe(field)
+  await back(2)
+  click('放弃修改')
+  await screen.findByRole('link', { name: /今日/, current: 'page' })
+  expect(location.hash).toBe('#today')
 })
 
 it('快速新建的草稿上打开已有安排，返回分层关闭', async () => {
