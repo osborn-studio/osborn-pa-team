@@ -1,11 +1,304 @@
-/* 今日 */
-.focus:has(strong) { background: var(--os-slab); border-color: var(--os-slab); color: var(--os-on-slab) }
-.focus h2.meta { margin: 0; font-weight: var(--os-w-normal); line-height: var(--os-lh) }
-.focus strong { display: block; font-size: var(--os-t-2xl); margin-block: var(--os-s2) var(--os-s1) }
-.focus strong .who { font-weight: var(--os-w-bold) }
-.focus .actions { margin-top: var(--os-s4) }
-.focus:has(strong) .meta { color: var(--os-on-slab-2) }
-.focus:has(strong) .btn { background: none; border-color: var(--os-slab-line); color: var(--os-on-slab) }
-.focus:has(strong) .primary { background: var(--os-on-slab); color: var(--os-slab) }
-.focus:has(strong) :is(.btn, .who):enabled:hover { background: var(--os-hover); color: var(--os-ink); border-color: var(--os-on-slab) }
-.focus:has(strong) :focus-visible { outline-color: var(--os-on-slab) }
+.today-heading {
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: var(--os-s5);
+}
+.today-heading p { margin-top: var(--os-s1) }
+.today-grid {
+  --today-pad: calc(var(--os-s4) + var(--os-s1));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto auto 1fr;
+  gap: var(--os-s4) var(--today-pad);
+  align-items: start;
+}
+.today-grid > * { min-width: 0; grid-column: 1 }
+.today-grid .panel { padding: var(--os-s4) var(--today-pad) }
+.today-grid :is(ul, ol), .today-picker ul { list-style: none; margin: 0; padding: 0 }
+.today-grid .sh h2, .today-line h2 { font-size: var(--os-t-md) }
+.today-grid .li > .done-check { margin-inline: calc(-1 * var(--os-s3)) }
+.today-grid .li .who { min-height: 0; line-height: var(--os-lh) }
+.today-grid .li .text { padding-inline: 0; font-weight: var(--os-w-normal) }
+.today-grid .li:has([role=alert]) { flex-wrap: wrap }
+.today-grid .li > [role=alert] { order: 1; flex-basis: 100%; max-width: 100% }
+.today-next ul + p { margin-top: var(--os-s2) }
+.today-next .empty a { min-height: var(--os-ctl-s) }
+.today-close {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--os-s2);
+  color: var(--os-ink-2);
+}
+.today-close .btn { font-size: var(--os-t-sm); min-height: var(--os-ctl-s); padding-inline: var(--os-s3) }
+
+/* 先做这件 */
+.today-first { padding-block: var(--today-pad) }
+.today-first .today-label { font-size: var(--os-t-sm); color: var(--os-on-slab-2) }
+.today-first h2 { font-size: var(--os-t-2xl); margin: var(--os-s2) 0 var(--os-s1) }
+.today-first h2 .who { min-height: 0; font-weight: inherit; background: none }
+.today-first p { color: var(--os-on-slab-2); max-width: calc(var(--os-panel) + var(--os-s7)) }
+.today-first .prog { height: calc(var(--os-s3) / 2) }
+.today-first .actions { margin-top: var(--os-s4) }
+.today-first > .actions > .btn { white-space: nowrap }
+
+/* 今天的安排 */
+.today-line {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--os-s2);
+}
+.today-line h2 { margin: 0 }
+.today-line > a {
+  grid-column: 3;
+  grid-row: 1;
+  min-height: var(--os-ctl-s);
+  margin-block: calc(-1 * var(--os-s2));
+  font-size: var(--os-t-sm);
+}
+.today-line > :is(p, div, ol) { grid-column: 1 / -1; min-width: 0 }
+.today-all, .today-axis ol { display: grid; gap: var(--os-s2) }
+.today-entry {
+  display: flex;
+  gap: var(--os-s2);
+  padding: var(--os-s2) var(--os-s3);
+  border-radius: var(--os-r-md);
+  background: var(--os-hover);
+  line-height: var(--os-lh-tight);
+}
+.today-entry .done-check { margin: calc(-1 * var(--os-s3)); margin-right: calc(-1 * var(--os-s2)) }
+.today-entry .who { min-height: 0; display: block; width: 100% }
+.today-import {
+  background: var(--os-surface);
+  box-shadow: inset 0 0 0 var(--os-bw) var(--os-line-control);
+}
+.today-current {
+  background: var(--os-selected);
+  box-shadow: inset 0 0 0 2px var(--os-action);
+}
+.today-current .today-status { color: var(--os-action); font-weight: var(--os-w-bold) }
+.today-past {
+  background: var(--os-sunken);
+  color: var(--os-ink-2);
+  box-shadow: inset 0 0 0 var(--os-bw) var(--os-line);
+}
+.today-main { display: contents }
+.today-body, .today-state, .today-details {
+  display: flex;
+  gap: 0 var(--os-s3);
+}
+.today-body, .today-details { flex: 1; min-width: 0; flex-wrap: wrap; align-content: flex-start }
+.today-body > span, .today-time, .today-state, .today-detail {
+  color: var(--os-ink-2);
+  font-size: var(--os-t-sm);
+  line-height: var(--os-lh);
+}
+.today-time { white-space: nowrap }
+.today-state { flex-direction: column; align-items: flex-end; max-width: 50% }
+.today-state .actions { justify-content: flex-end }
+.today-entry .btn { font-size: var(--os-t-sm); min-height: var(--os-ctl-s); padding-inline: var(--os-s2) }
+.today-gap button {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--os-s3);
+  padding-inline: var(--os-s3);
+  border: var(--os-bw) dashed var(--os-line-control);
+  border-radius: var(--os-r-md);
+  background: var(--os-surface);
+  color: var(--os-ink-2);
+}
+.today-gap button:enabled:focus-visible { background: var(--os-selected); border-color: var(--os-action) }
+.today-gap b { font-weight: var(--os-w-medium) }
+.today-gap span { font-size: var(--os-t-sm) }
+.today-gap span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--os-s1);
+  margin-left: auto;
+  color: var(--os-ink);
+  font-weight: var(--os-w-medium);
+}
+.today-gap svg { width: 16px; height: 16px }
+.today-now { pointer-events: none }
+.today-now > span {
+  padding-inline: var(--os-s1);
+  color: var(--os-on-action);
+  background: var(--os-action);
+  border-radius: var(--os-r-sm);
+  font-size: var(--os-t-xs);
+  font-weight: var(--os-w-medium);
+  white-space: nowrap;
+}
+.today-picker .li { cursor: pointer; font-size: var(--os-t-md) }
+.today-picker li + li { border-top: var(--os-bw) solid var(--os-line) }
+.today-picker .li input { width: calc(var(--os-s4) + var(--os-s1)); accent-color: var(--os-action) }
+.today-picker .m { font-weight: var(--os-w-normal) }
+
+@media (hover: hover) {
+  .today-picker .li:hover { background: var(--os-hover) }
+  .today-gap button:enabled:hover { background: var(--os-selected); border-color: var(--os-action) }
+}
+
+@media (min-width:761px) {
+  .today-axis {
+    --today-hour: calc(var(--os-row) + var(--os-s3));
+    --today-gutter: calc(var(--os-row) + var(--os-s1));
+    position: relative;
+    margin-block: var(--os-s3) var(--os-s4);
+  }
+  .today-axis ol { position: absolute; inset: 0 0 0 var(--today-gutter); display: block }
+  .today-axis li { position: absolute }
+  .today-axis :is(.today-entry, .today-gap) {
+    margin: var(--os-bw);
+    min-height: var(--os-s5);
+    overflow: hidden;
+  }
+  .today-axis .today-gap { font-size: var(--os-t-sm); line-height: var(--os-lh-tight) }
+  .today-tick {
+    position: absolute;
+    inset-inline: calc(var(--today-gutter) - var(--os-s2)) 0;
+    border-top: var(--os-bw) solid var(--os-line);
+  }
+  .today-tick span {
+    position: absolute;
+    right: calc(100% + var(--os-s2));
+    white-space: nowrap;
+    transform: translateY(-50%);
+    font-size: var(--os-t-xs);
+    color: var(--os-ink-3);
+  }
+  .today-now {
+    right: 100%;
+    width: var(--today-gutter);
+    border-top: 2px solid var(--os-action);
+  }
+  .today-now > span { position: absolute; right: 0; transform: translateY(-50%) }
+  .today-axis:has(.today-before) { margin-top: var(--os-s7) }
+  .today-axis:has(.today-after) { margin-bottom: var(--os-s7) }
+  .today-before { bottom: calc(100% + var(--os-s6)) }
+  .today-after { top: calc(100% + var(--os-s6)) }
+  /* 信息按优先级逐项换行，只显示放得下的完整行。 */
+  .today-axis .today-entry {
+    --today-row: calc(var(--os-s4) + var(--os-s1));
+    --today-lines: 2;
+    z-index: 0;
+    align-items: flex-start;
+    padding-block: calc(var(--os-s1) / 2);
+    & .today-details {
+      position: relative;
+      column-gap: var(--os-s2);
+      align-items: flex-start;
+      overflow: clip;
+      max-height: var(--today-limit, calc(var(--today-lines) * var(--today-row)));
+      max-height: var(--today-limit, min(3 * var(--today-row), round(down, 100%, var(--today-row))));
+    }
+    /* 勾选框只占首行，窄栏的第三行也能完整放下失败提示和重试。 */
+    & .done-check { z-index: 1 }
+    & .done-check ~ .today-details:has(.actions > .bad) {
+      --today-indent: calc(var(--os-ctl) - var(--os-s3));
+      margin-left: calc(-1 * var(--today-indent));
+    }
+    & .who {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: var(--today-row);
+    }
+    & .today-time { flex: none; line-height: var(--today-row) }
+    & .today-detail {
+      display: flex;
+      flex-wrap: wrap;
+      flex: none;
+      max-width: 100%;
+      max-height: var(--today-limit, var(--today-row));
+      overflow: clip;
+      line-height: var(--today-row);
+    }
+    /* 零宽占位让比整栏还宽的单项换到不可见的下一行，避免截字。 */
+    & .today-detail::before { content: ""; height: var(--today-row) }
+    & .today-detail > * { flex: none; width: max-content; max-width: var(--today-item-width, none) }
+    & .actions { gap: var(--os-s1) }
+    & .btn {
+      min-height: 0;
+      min-width: 0;
+      height: var(--today-row);
+      padding-inline: var(--os-s1);
+      white-space: nowrap;
+    }
+    /* 只把原有的失败图标固定在名称前，文字和重试仍在同一处。 */
+    & .today-details:has(.actions > .bad) .who {
+      width: auto;
+      padding-left: calc(var(--today-indent, 0px) + 15px + var(--os-s1));
+    }
+    & .actions > .bad svg {
+      position: absolute;
+      left: var(--today-indent, 0);
+      top: calc(var(--today-row) / 2);
+      transform: translateY(-50%);
+    }
+    &.today-short { --today-lines: 1 }
+    &.today-short .today-main { display: flex; flex-wrap: wrap; max-width: 100%; gap: 0 var(--os-s1) }
+    &.today-short .who { width: auto; flex: 1 1 var(--os-ctl) }
+    &.today-short:has(.actions > .bad) {
+      padding-inline: var(--os-s2) var(--os-s1);
+      gap: 0;
+      & .done-check ~ .today-details { --today-indent: var(--os-s5) }
+      & .today-time { font-size: var(--os-t-xs) }
+      & .who { flex-basis: calc(var(--today-indent, 0px) + var(--os-ctl-s)) }
+    }
+    /* 展开只向下露出余下的行，已显示的控件留在原位。 */
+    &:focus-within, &:has([role=alert]) {
+      z-index: 1;
+      min-height: max-content;
+      --today-limit: none;
+      --today-item-width: 100%;
+    }
+    @media (hover: hover) {
+      &:hover {
+        z-index: 1;
+        min-height: max-content;
+        --today-limit: none;
+        --today-item-width: 100%;
+      }
+    }
+    &:has(> [role=alert]) { flex-wrap: wrap }
+    &:focus-within, &:focus-within :is(.today-details, .today-detail) { overflow: visible }
+  }
+  .today-axis .today-details { flex-basis: 45% }
+  .today-entry > [role=alert] { order: 1; flex-basis: 100% }
+  .today-gap button:focus-visible { outline-offset: calc(-1 * var(--os-s1)) }
+}
+@media (max-width:1180px) {
+  .today-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none }
+  .today-line { grid-column: 1; grid-row: auto }
+}
+@media (max-width:760px) {
+  .today-heading { margin-bottom: var(--os-s4) }
+  .today-grid { gap: var(--os-s3) }
+  .today-grid .panel { padding: var(--os-s3) var(--os-s4) }
+  .today-next .t .who, .today-first h2 .who, .today-entry .who { position: relative }
+  :is(.today-next .t, .today-first h2, .today-entry) .who::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block: calc((1lh - var(--os-ctl)) / 2);
+  }
+  .today-grid .li > .done-check { margin-right: 0 }
+  .today-first > .actions > .primary { flex: 1 0 auto }
+  .today-line > a { margin-block: 0 }
+  .today-entry { min-height: var(--os-row); align-items: center; flex-wrap: wrap }
+  .today-entry .done-check { margin-right: 0 }
+  .today-entry .today-body { flex-basis: 45% }
+  .today-state { margin-left: auto; max-width: 100% }
+  .today-gap button { min-height: var(--os-row); flex-wrap: wrap; gap: var(--os-s1) var(--os-s2); padding: var(--os-s2) }
+  .today-now { display: flex; align-items: center; gap: var(--os-s2) }
+  .today-now .sr { position: static; clip-path: none }
+  .today-now::after { content: ""; flex: 1; border-top: 2px solid var(--os-action) }
+}

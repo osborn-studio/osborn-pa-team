@@ -300,7 +300,8 @@ it('今日全天在跨夜安排之前，不计入安排时长，谷歌日历只�
   expect(await screen.findByText(/安排了 1 小时 30 分钟/)).toBeTruthy()
   const agenda = within(screen.getByRole('heading', { name: '今天的安排' }).parentElement!)
   expect(agenda.getAllByText('全天')).toHaveLength(2)
-  expect(agenda.getAllByRole('button').map(b => b.textContent)).toEqual(['出差', '忙碌', '整理材料', '完成'])
+  expect(agenda.getAllByRole('button').map(b => b.textContent)).toEqual(['出差', '忙碌', '整理材料'])
+  expect(agenda.getAllByRole('checkbox')).toHaveLength(1)
   expect(agenda.getByText('谷歌日历')).toBeTruthy()
 })
 
@@ -424,7 +425,7 @@ it('今日完成安排时暂停自动刷新，恢复可见也不抢先读取', a
     ['PATCH /api/blocks/' + own.id]: async () => { await hold; return { ...own, status: 'done', overlaps: [] } },
   })
   await act(async () => { render(<App />) })
-  fireEvent.click(screen.getByRole('button', { name: '完成' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '完成安排：' + own.title }))
   await advance()
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   expect(load).toHaveBeenCalledOnce()
