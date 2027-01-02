@@ -476,11 +476,11 @@ dialog.side {
   max-width: 100%;
   height: 100dvh;
   max-height: 100dvh;
-  padding-bottom: 0;
   overflow-y: auto;
   border: 0;
   border-radius: 0;
 }
+dialog.side:not(:has(footer)) { padding-bottom: env(safe-area-inset-bottom, 0px) }
 dialog.side[open], dialog.side > form {
   display: flex;
   flex-direction: column;
@@ -534,6 +534,11 @@ dialog > .actions { margin-top: var(--os-s4) }
 .chg th:first-child { width: 25% }
 .chg td { white-space: pre-wrap; color: var(--os-ink-2) }
 .chg td:last-child { font-weight: var(--os-w-bold); color: var(--os-ink) }
+@media (width > 760px) {
+  dialog.side { padding-right: max(var(--os-s5), env(safe-area-inset-right, 0px)) }
+  dialog.side > header { padding-top: max(var(--os-s3), env(safe-area-inset-top, 0px)) }
+  dialog.side footer { padding-bottom: max(var(--os-s3), env(safe-area-inset-bottom, 0px)) }
+}
 @media (max-width:760px) {
   dialog {
     inset: auto 0 0;
@@ -541,7 +546,8 @@ dialog > .actions { margin-top: var(--os-s4) }
     max-width: 100%;
     max-height: 88dvh;
     margin: 0;
-    padding-inline: var(--os-s4);
+    padding-left: max(var(--os-s4), env(safe-area-inset-left, 0px));
+    padding-right: max(var(--os-s4), env(safe-area-inset-right, 0px));
     padding-bottom: calc(var(--os-s5) + env(safe-area-inset-bottom));
     border: 0;
     border-radius: var(--os-r-lg) var(--os-r-lg) 0 0;
@@ -565,14 +571,14 @@ dialog > .actions { margin-top: var(--os-s4) }
 .toast {
   position: fixed;
   z-index: 9;
-  bottom: var(--os-s5);
+  bottom: max(var(--os-s5), env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: var(--os-s3);
   width: max-content;
-  max-width: calc(100% - 2 * var(--os-s3));
+  max-width: calc(100% - 2 * max(var(--os-s3), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
   min-height: var(--os-ctl);
   padding: var(--os-s2) var(--os-s4);
   border-radius: var(--os-r-md);
@@ -593,7 +599,7 @@ dialog > .actions { margin-top: var(--os-s4) }
 .toast :focus-visible { outline-color: var(--os-on-toast) }
 @media (max-width:760px) {
   .toast {
-    width: calc(100% - 2 * var(--os-s3));
+    width: 100%;
     justify-content: space-between;
     bottom: calc(var(--os-row) + var(--os-s4) + env(safe-area-inset-bottom));
   }

@@ -27,7 +27,7 @@ Migration `005_apps.sql`: `users.app_access text CHECK (app_access IN ('read','w
 
 Rules for apps:
 
-1. Only the routes in an explicit allow list in the contract; everything else 403. Allowed for `read`: `GET` of me, members, objectives, key-result check-ins, goals, tasks, projects, reviews, blocks, today, team, activity, search. `write` adds `POST` and `PATCH` of objectives, key results, check-ins, goals, tasks, projects and reviews. Never: any `DELETE` ("对接应用不能删除内容，可以改为取消。"), blocks, calendar, members, CLI logins, import, apps.
+1. The contract explicitly lists the routes apps may use. All others return 403. Both access levels can read me, members, objectives, key-result check-ins, goals, tasks, projects, reviews, blocks (`GET /api/blocks` and `GET /api/blocks/:id`), today, team, activity and search. `write` adds `POST` and `PATCH` of objectives, key results, check-ins, goals, tasks, projects and reviews. Apps cannot delete records ("对接应用不能删除内容，可以改为取消。") or write to blocks, calendar, members, CLI logins, import or apps.
 2. An app is never an owner, assignee, project member or "user" of a schedule. Names of people resolve to people only. When an app creates something without naming the owner or assignee: 400 "请指定负责人。" with the field.
 3. Apps are not in `GET /api/members`, the team page, or the count of managers that must stay. `PATCH /api/members/:id` answers 404 for them.
 4. Apps with `role: manager` do appear in `Me.canSeeMe`, whose entries gain `app: boolean`, so that everybody sees which app can read their content.

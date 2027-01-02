@@ -71,8 +71,11 @@
 
 /* 命令行登录 */
 .set-approval {
+  --shell-gutter: var(--os-s6);
+  --approval-gap: var(--os-s7);
   max-width: calc(var(--os-panel) + 2 * var(--os-s6));
-  padding: var(--os-s7) var(--os-s6);
+  padding-top: max(var(--approval-gap), env(safe-area-inset-top, 0px));
+  padding-bottom: max(var(--approval-gap), env(safe-area-inset-bottom, 0px));
   margin-inline: auto;
 }
 .set-approval .panel { padding: var(--os-s5) }
@@ -108,7 +111,7 @@
   .set-phone { display: inline }
   .set-row > .acts { width: 100% }
   .set-row .acts .btn { flex: 1 }
-  .set-approval { padding: var(--os-s5) var(--os-s4) }
+  .set-approval { --shell-gutter: var(--os-s4); --approval-gap: var(--os-s5) }
   .set-approval .panel { padding: var(--os-s4) }
   .set-code { padding-inline: var(--os-s2) }
 }

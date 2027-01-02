@@ -2,7 +2,7 @@
 .plan-page {
   --plan-gap: calc(var(--os-s4) + var(--os-s1));
   --plan-axis: calc(var(--os-ctl) + var(--os-s2));
-  --plan-top: calc(var(--os-bar) + var(--plan-gap));
+  --plan-top: calc(var(--os-bar) + var(--plan-gap) + env(safe-area-inset-top, 0px));
   min-width: 0;
 }
 .plan-page ul { list-style: none }
@@ -46,7 +46,7 @@
 .plan-save:not(:has([role=alert])) { display: none }
 .plan-save {
   position: fixed;
-  bottom: var(--os-s4);
+  bottom: max(var(--os-s4), env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 8;
@@ -56,7 +56,7 @@
   box-shadow: var(--os-shadow);
   padding: var(--os-s3);
   width: max-content;
-  max-width: calc(100% - var(--os-s6));
+  max-width: calc(100% - 2 * max(var(--os-s4), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
 }
 
 /* 待排的任务和目标 */
@@ -525,7 +525,9 @@ body:has(.plan-layout[data-dragging=true]) .toast { pointer-events: none }
     border-top: 2px solid var(--os-ink);
     border-radius: 0;
     z-index: 7;
-    padding: 0 var(--os-s4);
+    padding-block: 0;
+    padding-left: max(var(--os-s4), env(safe-area-inset-left, 0px));
+    padding-right: max(var(--os-s4), env(safe-area-inset-right, 0px));
   }
   .plan-drawer, .plan-drawer > button:first-child {
     display: flex;
@@ -543,7 +545,7 @@ body:has(.plan-layout[data-dragging=true]) .toast { pointer-events: none }
     opacity: 0;
     pointer-events: none;
   }
-  .plan-quick { width: calc(100vw - var(--os-s6)) }
+  .plan-quick { width: calc(100vw - 2 * max(var(--os-s4), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))) }
 }
 .plan-saving {
   display: block;

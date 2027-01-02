@@ -190,7 +190,9 @@ export function registerApi(app: FastifyInstance, deps: ApiDeps) {
       const result = await withUser(deps, req, ctx => {
         deps.limit(ctx.user, ctx.now, reply)
         const { params, query, body } = req
-        const headers = 'headers' in endpoints[key] ? req.headers : undefined
+        // POSTs without contract headers can return secrets that must never enter operations.
+        const keyedEdit = (method === 'PATCH' || method === 'DELETE') && req.headers['idempotency-key'] !== undefined
+        const headers = 'headers' in endpoints[key] || keyedEdit ? req.headers : undefined
         return invoke(key, { params, query, body, headers }, ctx)
       })
       return reply.code(result.status).send(result.status === 204 ? undefined : result.body)

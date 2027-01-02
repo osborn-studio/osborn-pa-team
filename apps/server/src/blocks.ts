@@ -1,7 +1,7 @@
 import type { CreateBlock, UpdateBlock } from '@ospa/contract'
 import { addDays } from '@ospa/rules'
 import {
-  canWrite, link, lookup, memberId, person, readable, redactBlock, requireWrite, type VisibleBlock,
+  canWrite, link, lookup, matches, memberId, person, readable, redactBlock, requireWrite, type VisibleBlock,
 } from './access.js'
 import { ApiFailure, type Context, type Register } from './api.js'
 import { checkVersion, lockCalendar, lockTree, page, save } from './records.js'
@@ -21,9 +21,15 @@ export async function blocks({ tx, user }: Context, where: string, params: unkno
   }, visible))
 }
 
+async function getBlock(ctx: Context, id: string) {
+  const [block] = await blocks(ctx, matches('block', 'b', id), [id])
+  if (!block) throw new ApiFailure('not_found')
+  return block
+}
+
 async function current(ctx: Context, id: string) {
-  const [block] = await blocks(ctx, 'b.id = $1', [id])
-  if (!block || block.busyOnly) throw new ApiFailure('not_found')
+  const block = await getBlock(ctx, id)
+  if (block.busyOnly) throw new ApiFailure('not_found')
   return block
 }
 
@@ -71,6 +77,7 @@ export function blockRoutes(route: Register) {
       'b.start_at < $2 AND b.end_at > $1 AND ($3::uuid IS NULL OR b.owner_id = $3)',
       [query.from + 'T00:00:00+08:00', addDays(query.to, 1) + 'T00:00:00+08:00', owner], pagination.sql))
   })
+  route('GET /api/blocks/:id', ctx => getBlock(ctx, ctx.params.id))
   route('POST /api/blocks', ctx => writeBlock(ctx, ctx.body))
   route('PATCH /api/blocks/:id', ctx => writeBlock(ctx, ctx.body, ctx.params.id))
   route('DELETE /api/blocks/:id', async ctx => {

@@ -503,10 +503,8 @@ function EditBlock({ block: opened, close }: { block: VisibleBlock, close: () =>
   const notify = useContext(Notify)
   // A checkbox writes immediately. Refresh its status and version without replacing the draft.
   function refreshStatus() {
-    const day = dayOf(block.start)
-    void request('GET /api/blocks', { query: { from: day, to: day } }).then(({ items }) => {
-      const updated = items.find(b => b.id === block.id)
-      if (updated && editable(updated) && updated.version === block.version + 1 && updated.status !== block.status &&
+    void request('GET /api/blocks/:id', { params: { id: block.id } }).then(updated => {
+      if (editable(updated) && updated.version === block.version + 1 && updated.status !== block.status &&
           block.start === updated.start && block.end === updated.end && block.title === updated.title && block.visibility === updated.visibility) {
         setBlock(updated)
       }

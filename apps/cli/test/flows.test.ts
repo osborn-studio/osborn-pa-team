@@ -36,6 +36,31 @@ it('finds a block on a later page and moves it without losing its duration or ve
   expect(Date.parse(body.end!) - Date.parse(body.start!)).toBe(3_600_000)
 })
 
+it('reads a block by ID without a date limit and deletes the version it read', async () => {
+  const path = '/api/blocks/' + block.id
+  const { run, calls } = await fake(({ route }) => route === 'GET ' + path
+    ? { data: { ...block, start: '2024-01-01T01:00:00Z', end: '2024-01-01T02:00:00Z', version: 7 } }
+    : { status: 204 })
+  const result = await run(['block', 'rm', block.id])
+  expect(result.code, result.stderr).toBe(0)
+  expect(calls).toMatchObject([
+    { route: 'GET ' + path, query: {} },
+    { route: 'DELETE ' + path, query: { version: '7' } },
+  ])
+})
+
+it.each(['busy', 'missing', 'wrong date'])('keeps the missing block message without writing (%s)', async state => {
+  const { run, calls } = await fake(() => {
+    if (state === 'busy') return { data: { id: block.id, start, end: block.end, owner: person, busyOnly: true, allDay: false } }
+    if (state === 'missing') return { status: 404, data: { error: { code: 'not_found', message: '找不到该记录。' } } }
+    return { data: { items: [], nextCursor: null } }
+  })
+  const date = state === 'wrong date' ? ['--date', '2026-12-25'] : []
+  const result = await run(['block', 'rm', block.id, ...date])
+  expect(result).toEqual({ code: 1, stdout: '', stderr: '没有找到该日程，请用 --date 指定原日期\n' })
+  expect(calls.map(call => call.route)).toEqual([date.length ? 'GET /api/blocks' : 'GET /api/blocks/' + block.id])
+})
+
 it('requests a complete Monday to Sunday calendar and shows private time as busy', async () => {
   const busy = { id: block.id, start, end: block.end, owner: person, busyOnly: true, allDay: false }
   const { run, calls } = await fake(() => ({ data: { items: [busy], nextCursor: null } }))
@@ -128,13 +153,14 @@ it('filters the team by name while sending only range and period to the API', as
 it('preserves the latest duration when --force moves a block after a conflict', async () => {
   const current = { ...block, end: '2026-12-24T08:15:00Z', version: 2 }
   const { run, calls } = await fake(({ route, body }) => {
-    if (route === 'GET /api/blocks') return { data: { items: [block], nextCursor: null } }
+    if (route === 'GET /api/blocks/' + block.id) return { data: block }
     if (route === 'GET /api/activity') return { data: { items: [], nextCursor: null } }
     if (body.version === 1) return { status: 409, data: { error: { code: 'conflict', message: '时间已变更', current } } }
     return { data: { ...block, ...body, version: 3, overlaps: [] } }
   })
-  const result = await run(['block', 'edit', block.id, '--date', '2026-12-24', '--start', '2026-12-26 10:00', '--force'])
+  const result = await run(['block', 'edit', block.id, '--start', '2026-12-26 10:00', '--force'])
   expect(result.code, result.stderr).toBe(0)
+  expect(calls[0]?.route).toBe('GET /api/blocks/' + block.id)
   const patch = UpdateBlock.parse(calls.at(-1)?.body)
   expect(patch.version).toBe(2)
   expect(Date.parse(patch.end!) - Date.parse(patch.start!)).toBe(135 * 60_000)

@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Uuid, type Block, type FreeSlot } from '@ospa/contract'
-import { message, request, useLoad } from './api'
+import { message, request, RequestError, useLoad } from './api'
 import { Create } from './Create'
 import { addDays, hours, monday, monthDay, planDay, range, shanghai, today, weekday } from './dates'
 import { useLinked } from './done'
@@ -94,24 +94,27 @@ function useBlockLink(enabled: boolean, select: (day: string) => void) {
     if (!Uuid.safeParse(id).success) return setLink(null)
     const controller = new AbortController()
     const { signal } = controller
-    async function find() {
+    const missing = '没有找到这段安排，可能已经删除，或者你没有权限查看。'
+    async function find(id: string) {
       await Promise.resolve()
       if (signal.aborted) return
-      const date = today()
       try {
-        const result = await request('GET /api/blocks', { query: { from: addDays(date, -30), to: addDays(date, 31) } }, signal)
+        const block = await request('GET /api/blocks/:id', { params: { id } }, signal)
         if (signal.aborted) return
-        const block = result.items.find(b => b.id === id && b.status !== 'cancelled')
-        if (block) select(shanghai(block.start).slice(0, 10))
-        else notify('没有找到这段安排，可能已经删除，或者不在前后一个月内。')
-        setLink(block ?? null)
+        if (block.busyOnly || block.status === 'cancelled') {
+          notify(missing)
+          return setLink(null)
+        }
+        select(shanghai(block.start).slice(0, 10))
+        setLink(block)
       } catch (error) {
         if (signal.aborted) return
-        notify('没有读到这段安排。' + message(error))
+        const hidden = error instanceof RequestError && ['not_found', 'forbidden'].includes(error.detail.code)
+        notify(hidden ? missing : '没有读到这段安排。' + message(error))
         setLink(null)
       }
     }
-    void find()
+    void find(id)
     return () => controller.abort()
   }, [id])
   return { pending: typeof link === 'string' ? null : link, clearLink: link ? () => setLink(null) : undefined }

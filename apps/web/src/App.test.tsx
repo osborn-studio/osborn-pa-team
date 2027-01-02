@@ -79,7 +79,7 @@ it.each([599_999, 600_000])('登录前的安排链接只保留十分钟（%i 毫
     goal: null, task: null, visibility: 'managers', source: 'app', sync: 'synced', url: null,
   }
   const first = { ...entry, id: crypto.randomUUID(), title: '早会', start: date + 'T09:00:00+08:00', end: entry.start }
-  fake({ 'GET /api/blocks': () => list(first, entry) }, '')
+  fake({ 'GET /api/blocks': () => list(first, entry), ['GET /api/blocks/' + block]: () => entry }, '')
   await act(async () => { render(<App />) })
   if (elapsed < 600_000) {
     const dialog = within(screen.getByRole('dialog', { name: entry.title }))

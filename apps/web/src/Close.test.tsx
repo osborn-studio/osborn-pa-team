@@ -473,7 +473,7 @@ it('选择期间不轮询，保存时锁定操作，逐件写完只刷新一次�
   expect(new Set(keys).size).toBe(3)
 })
 
-it('上海同一天保留选择，跨过午夜后重新读取任务和三个工作日的空档', async () => {
+it('跨过上海午夜保留选择和已排好的任务，离开再进入才读取新一天及三个工作日的空档', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(at(date, '23:58'))
   let slow = false
@@ -482,7 +482,8 @@ it('上海同一天保留选择，跨过午夜后重新读取任务和三个工�
       if (slow) await new Promise(resolve => setTimeout(resolve, 1000))
       const date = url.searchParams.get('date')!
       return {
-        ...day, date, dueTasks: date === day.date ? [first, second] : [first, third],
+        ...day, date,
+        dueTasks: date === day.date ? [first, second, { ...third, nextBlockAt: at(friday, '14:00') }] : [first, third],
         freeSlots: [slot(date, '09:00', '12:00')],
       }
     },
@@ -492,11 +493,20 @@ it('上海同一天保留选择，跨过午夜后重新读取任务和三个工�
   await act(() => vi.advanceTimersByTimeAsync(60_000))
   expect(fetcher).toHaveBeenCalledTimes(4)
   expect(chosen(first)).toBe('放弃')
-  slow = true
+  expect(screen.queryByText(/仍在处理/)).toBeNull()
   await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect(fetcher).toHaveBeenCalledTimes(4)
+  expect(screen.getByText('仍在处理 1 月 7 日的任务。')).toBeTruthy()
+  expect(chosen(first)).toBe('放弃')
+  expect(chosen(second)).toBe('今天 9:00–9:30')
+  expect(screen.getByRole('heading', { name: '已经排好的 1' })).toBeTruthy()
+  cleanup()
+  slow = true
+  await act(async () => { render(<Page />) })
   expect(screen.queryAllByRole('combobox')).toHaveLength(0)
   slow = false
   await act(() => vi.advanceTimersByTimeAsync(1000))
+  expect(screen.queryByText(/仍在处理/)).toBeNull()
   expect(fetcher.mock.calls.slice(4).map(([path]) => path)).toEqual(
     [friday, monday, tuesday, '2027-01-13'].map(day => '/api/today?date=' + day))
   expect(screen.queryByText(second.title)).toBeNull()
@@ -776,7 +786,7 @@ it('逐件保存后的刷新不丢失已读的关联任务和刚才的结果', a
   expect(document.body.textContent).toContain('「发送合同」先不排')
 })
 
-it('移动安排时丢失响应，跨过原开始时间重试先核实已经移动，避免再建一段', async () => {
+it.each([at(date, '16:01'), at(friday, '00:01')])('移动安排时丢失响应，保留结果，到 %s 重试先核实已经移动，避免再建一段', async time => {
   const moving = block(first)
   const path = 'PATCH /api/blocks/' + moving.id
   const fetcher = open({ dueTasks: [first], blocks: [moving] }, {
@@ -785,7 +795,10 @@ it('移动安排时丢失响应，跨过原开始时间重试先核实已经移�
   })
   await click('排好这 1 件并结束今天')
   await screen.findByText(/网络中断/)
-  vi.setSystemTime(at(date, '16:01'))
+  vi.setSystemTime(time)
+  fireEvent(document, new Event('visibilitychange'))
+  expect(screen.getByText(/网络中断/)).toBeTruthy()
+  if (time.startsWith(friday)) expect(screen.getByText('仍在处理 1 月 7 日的任务。')).toBeTruthy()
   await click('重试')
   await screen.findByText(/已经排好/)
   expect(writes(fetcher)).toEqual([[path, { version: 7, ...span(friday, '09:00', '10:00') }]])

@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { Block, BlockWrite, FreeSlot, Goal, Task, Today } from '@ospa/contract'
 import { message, refresh, removeBlock, request, RequestError } from './api'
-import { addDays, dayName, duration, range, shanghai, time, today } from './dates'
+import { addDays, calendarDate, dayName, duration, range, shanghai, time } from './dates'
 import { isDone, useLinked } from './done'
 import { Icon } from './icons'
 import { editable, SyncFailure, titleOf } from './Schedule'
@@ -184,7 +184,7 @@ function handledByOthers(task: Task, before: Task) {
   return isDone(task) || task.status === 'cancelled' || task.assignee.id !== before.assignee.id
 }
 
-async function process(job: Job, key: string): Promise<Result> {
+async function process(job: Job, key: string, date: string): Promise<Result> {
   const handled = '已经由别人处理，不用再做'
   const readTask = () => request('GET /api/tasks/:id', { params: { id: job.task.id } })
   try {
@@ -192,7 +192,7 @@ async function process(job: Job, key: string): Promise<Result> {
     if (typeof job.answer === 'object' && job.block && Date.parse(job.block.start) <= Date.now()) {
       const task = await readTask()
       if (handledByOthers(task, job.task)) return { ...job, handled }
-      if (task.nextBlockAt && dayOf(task.nextBlockAt) > today()) return { ...job, handled: '已经排好，不用再排' }
+      if (task.nextBlockAt && dayOf(task.nextBlockAt) > date) return { ...job, handled: '已经排好，不用再排' }
       return await write({ task, answer: job.answer }, key)
     }
     return await write(job, key)
@@ -205,7 +205,7 @@ async function process(job: Job, key: string): Promise<Result> {
       const current = error.detail.current
       let block = job.block
       if (typeof job.answer === 'object' && block) {
-        if (task.nextBlockAt && dayOf(task.nextBlockAt) > today()) return { ...job, handled: '已经排好，不用再排' }
+        if (task.nextBlockAt && dayOf(task.nextBlockAt) > date) return { ...job, handled: '已经排好，不用再排' }
         block = current && 'busyOnly' in current && editable(current) && current.id === block.id &&
           current.owner.id === task.assignee.id && current.task?.id === task.id && current.status === 'planned' &&
           Date.parse(current.start) > Date.now() ? current : undefined
@@ -227,7 +227,7 @@ function summary(changes: Result[]) {
     dropped && '放弃 ' + dropped + ' 件'].filter(Boolean).join('，')
 }
 
-function useProcessing(initial: Item[]) {
+function useProcessing(initial: Item[], date: string) {
   const notify = useContext(Notify)
   const [items, setItems] = useState(initial)
   const [results, setResults] = useState<Result[]>([])
@@ -247,7 +247,7 @@ function useProcessing(initial: Item[]) {
         const input = JSON.stringify([task.id, answer, block?.id, block?.version, task.version])
         const key = keys.current.get(input) ?? crypto.randomUUID()
         keys.current.set(input, key)
-        const result = await process({ task, block, answer }, key)
+        const result = await process({ task, block, answer }, key, date)
         if (!result.error) keys.current.delete(input)
         batch.push(result)
       }
@@ -435,14 +435,13 @@ function preview(rows: Row[]) {
   return date ? '会在' + inlineDate(dayName(date)) + '的日历里留出时间。' : ''
 }
 
-function Review({ initial, now, days, future, goals }: {
-  initial: Item[], now: number, days: string[], future: ReturnType<typeof useDay>[], goals: Goal[]
+function Review({ initial, date, now, days, future, goals }: {
+  initial: Item[], date: string, now: number, days: string[], future: ReturnType<typeof useDay>[], goals: Goal[]
 }) {
   const me = useMe()
-  const date = dayOf(now)
   const [mode, setMode] = useState<typeof modes[number]>(modes[0])
   const [picks, setPicks] = useState<Record<string, string>>({})
-  const { items, results, progress, run } = useProcessing(initial)
+  const { items, results, progress, run } = useProcessing(initial, date)
   const slots = future.flatMap(day => day.data?.freeSlots ?? [])
   // nextBlockAt 可能只指向今天尚未开始的一段，已读取的以后安排也要检查。
   const later = new Map<string, string>()
@@ -541,15 +540,18 @@ function Prepare({ data, now }: { data: Today, now: number }) {
   const loading = future.find(day => day.initialLoad)
   if (loading) return <CloseLoad state={loading} what="空档" />
   const goals = data.goals.filter(g => g.owner.id === me.id && g.status === 'open' && g.bucket === 'today')
-  return <Review initial={initial} now={now} days={days} future={future} goals={goals} />
+  return <Review initial={initial} date={data.date} now={now} days={days} future={future} goals={goals} />
 }
 
 export function Close() {
   const now = useNow()
-  const state = useDay(dayOf(now))
+  const current = dayOf(now)
+  const [date] = useState(current)
+  const state = useDay(date)
   return <div className="close-page">
     <a href="#today" className="close-back"><Icon name="left" />今日</a>
-    {state.data ? <Prepare key={state.data.date} data={state.data} now={now} />
+    {date !== current && <p className="meta" role="status">仍在处理 {calendarDate(date, current)}的任务。</p>}
+    {state.data ? <Prepare data={state.data} now={now} />
       : <CloseLoad state={state} what="今天的安排和任务" />}
   </div>
 }

@@ -2,6 +2,7 @@ import { ActivityList, ApiError, Goal, GoalList, Me } from '@ospa/contract'
 import { expect, it } from 'vitest'
 import { createSession, randomToken } from '../src/session.js'
 import { advance, app, db, now, origin, session, sha, signIn } from './harness.js'
+import { request } from './viewers.js'
 
 const headers = { origin, 'idempotency-key': 'request-1' }
 const day = 86400000
@@ -39,6 +40,36 @@ it('commits one creation and one edit under concurrent retries and rejects key r
   const fresh = await post()
   expect(fresh.statusCode).toBe(201)
   expect(Goal.parse(fresh.json()).id).not.toBe(goal.id)
+})
+
+it('replays a keyed PATCH once, rejects changed input and rolls back a stale version', async () => {
+  const owner = (await signIn())[session]
+  const goal = Goal.parse(await request(owner, 'POST', 'goals', 201, { title: '计划' }))
+  const path = 'goals/' + goal.ref
+  const edit = { title: '修订', version: 1 }
+  const changed = Goal.parse(await request(owner, 'PATCH', path, 200, edit, 'edit-goal'))
+  expect(changed).toMatchObject({ title: edit.title, version: 2 })
+  expect(await request(owner, 'PATCH', path, 200, edit, 'edit-goal')).toEqual(changed)
+  expect(await request(owner, 'PATCH', path, 422, { ...edit, title: '另一次' }, 'edit-goal'))
+    .toMatchObject({ error: { code: 'key_reused' } })
+  expect(GoalList.parse(await request(owner, 'GET', 'goals')).items).toEqual([changed])
+  expect(ActivityList.parse(await request(owner, 'GET', 'activity?record=' + goal.ref)).items).toHaveLength(2)
+
+  for (const key of ['stale-key', 'next-key']) {
+    expect(await request(owner, 'PATCH', path, 409, edit, key))
+      .toMatchObject({ error: { code: 'conflict', current: changed } })
+  }
+  expect(await request(owner, 'PATCH', path, 200, { version: 2, title: '更正' }, 'next-key'))
+    .toMatchObject({ version: 3, title: '更正' })
+})
+
+it('replays a keyed DELETE with an empty 204 response', async () => {
+  const owner = (await signIn())[session]
+  const goal = Goal.parse(await request(owner, 'POST', 'goals', 201, { title: '计划' }))
+  const remove = () => request(owner, 'DELETE', 'goals/' + goal.ref + '?version=1', 204, undefined, 'delete-goal')
+  expect(await remove()).toBeUndefined()
+  expect(await remove()).toBeUndefined()
+  await request(owner, 'GET', 'goals/' + goal.ref, 404)
 })
 
 it('requires a valid key for POST and enforces Origin on cookie writes', async () => {

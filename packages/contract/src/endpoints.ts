@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { DeleteQuery, IdempotencyKey, IdParams } from './common.js'
 import { ActivityList, ActivityQuery, SearchList, SearchQuery } from './activity.js'
-import { BlockList, BlockQuery, BlockWrite, CreateBlock, UpdateBlock } from './blocks.js'
+import { Block, BlockList, BlockQuery, BlockWrite, CreateBlock, UpdateBlock } from './blocks.js'
 import {
   CliLoginInfo, CliLoginRequest, CliLoginResponse, CliTokenList, CliTokenQuery,
   CliTokenRequest, CliTokenResponse, UserCodeParams,
@@ -71,6 +71,7 @@ export const endpoints = {
   'POST /api/projects/:id/reviews': { ...post, ...byId, body: CreateReview, response: Review },
 
   'GET /api/blocks': { query: BlockQuery, response: BlockList },
+  'GET /api/blocks/:id': { ...byId, response: Block },
   'POST /api/blocks': { ...post, body: CreateBlock, response: BlockWrite },
   'PATCH /api/blocks/:id': { ...byId, body: UpdateBlock, response: BlockWrite },
   'DELETE /api/blocks/:id': remove,
@@ -100,7 +101,7 @@ const read: readonly (keyof Endpoints)[] = [
   'GET /api/me', 'GET /api/members', 'GET /api/objectives', 'GET /api/key-results/:id/checkins',
   'GET /api/goals', 'GET /api/goals/:id', 'GET /api/tasks', 'GET /api/tasks/:id',
   'GET /api/projects', 'GET /api/projects/:id', 'GET /api/projects/:id/reviews',
-  'GET /api/blocks', 'GET /api/today', 'GET /api/team', 'GET /api/activity', 'GET /api/search',
+  'GET /api/blocks', 'GET /api/blocks/:id', 'GET /api/today', 'GET /api/team', 'GET /api/activity', 'GET /api/search',
 ]
 const write: readonly (keyof Endpoints)[] = [
   ...read,

@@ -47,20 +47,22 @@
   .close-stick {
     position: fixed;
     inset-inline: 0;
-    bottom: calc(var(--shell-tabs,60px) + env(safe-area-inset-bottom));
+    bottom: var(--shell-tabs);
     z-index: 5;
     background: var(--os-surface);
     border-top: var(--os-bw) solid var(--os-line);
-    padding: var(--os-s2) var(--os-s4);
+    padding-block: var(--os-s2);
+    padding-left: max(var(--os-s4), env(safe-area-inset-left, 0px));
+    padding-right: max(var(--os-s4), env(safe-area-inset-right, 0px));
     text-align: center;
   }
   html:has(.close-stick) {
-    scroll-padding-bottom: calc(var(--shell-tabs,60px) + var(--os-row) + var(--os-s5) + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(var(--shell-tabs) + var(--os-row) + var(--os-s5));
   }
   body:has(.close-stick) .toast {
-    bottom: calc(var(--shell-tabs,60px) + var(--os-row) + var(--os-s4) + env(safe-area-inset-bottom));
+    bottom: calc(var(--shell-tabs) + var(--os-row) + var(--os-s4));
   }
   html:has(.close-stick):has(.toast) {
-    scroll-padding-bottom: calc(var(--shell-tabs,60px) + 2 * var(--os-row) + var(--os-s6) + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(var(--shell-tabs) + 2 * var(--os-row) + var(--os-s6));
   }
 }

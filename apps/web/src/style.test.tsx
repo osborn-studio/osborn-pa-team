@@ -14,6 +14,56 @@ afterEach(cleanup)
 
 const css = (selector: string) => getComputedStyle(document.querySelector(selector)!)
 
+it.each([
+  { mobile: false, left: 0, right: 0 }, { mobile: false, left: 54, right: 44 },
+  { mobile: true, left: 0, right: 0 }, { mobile: true, left: 44, right: 54 },
+])('页面、导航和浮层避开左右安全区，保留原有最小间距（$mobile，$left，$right）', ({ mobile, left, right }) => {
+  // jsdom 没有设备安全区，代入两侧的实际长度并启用对应宽度的规则。
+  const style = document.querySelector('style')!
+  const insets = { left, right, top: 32, bottom: 21 }
+  style.textContent = ['tokens', 'style', 'shell', 'plan', 'close', 'settings']
+    .map(name => readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8')).join('\n')
+    .replace(/env\(safe-area-inset-(\w+)(?:, 0px)?\)/g, (_, side: keyof typeof insets) => insets[side] + 'px')
+  const active = ['(max-width: 1180px)', mobile ? '(max-width: 760px)' : '(width > 760px)']
+  if (!mobile) active.push('(760px < width < 1024px)')
+  for (const rule of style.sheet!.cssRules) {
+    if (rule instanceof CSSMediaRule) rule.media.mediaText = active.includes(rule.conditionText) ? 'screen' : 'print'
+  }
+  render(<>
+    <header className="shell-top"><button className="shell-find">查找</button></header>
+    <main className="shell-main" /><main className="set-approval" />
+    <dialog open className="side"><header /><footer /></dialog><nav className="shell-nav" />
+    <dialog open className="side"><header /></dialog>
+    <div className="close-stick" /><div className="plan-pool" />
+    <div className="toast" /><div className="plan-save" />
+  </>)
+  function padding(selector: string, l: number, r = l) {
+    expect(css(selector).paddingLeft, selector).toBe(Math.max(l, left) + 'px')
+    expect(css(selector).paddingRight, selector).toBe(Math.max(r, right) + 'px')
+  }
+  padding('.shell-main', 16)
+  padding('.set-approval', mobile ? 16 : 32)
+  padding('.shell-top', mobile ? 12 : 16, mobile ? 8 : 16)
+  expect(css('.shell-top').paddingTop).toBe('32px')
+  expect(css('.shell-top').height).toBe('88px')
+  expect(css('dialog.side > header').paddingTop).toBe(mobile ? '40px' : '32px')
+  expect(css('dialog.side footer').paddingBottom).toBe(mobile ? '33px' : '21px')
+  expect(css('dialog.side:has(footer)').paddingBottom).toBe('0px')
+  expect(css('dialog.side:not(:has(footer))').paddingBottom).toBe('21px')
+  if (mobile) {
+    padding('dialog.side', 16)
+    padding('.shell-nav', 0)
+    padding('.close-stick', 16)
+    padding('.plan-pool', 16)
+    expect(css('.close-stick').bottom).toBe(css('.shell-nav').height)
+  } else {
+    expect(css('.shell-find').minWidth).toBe(left ? '44px' : '96px')
+    expect(css('dialog.side').paddingRight).toBe(Math.max(24, right) + 'px')
+  }
+  expect(css('.toast').maxWidth).toBe(`calc(100% - ${2 * Math.max(12, left, right)}px)`)
+  expect(css('.plan-save').maxWidth).toBe(`calc(100% - ${2 * Math.max(16, left, right)}px)`)
+})
+
 it.each(['style', 'shell', 'plan', 'today', 'close', 'settings'])('%s.css 只在支持悬停时改变底色、边框、文字颜色或下划线', name => {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8'))

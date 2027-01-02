@@ -1,7 +1,7 @@
 import { endpoints, Uuid, type ApiError, type Block, type BlockList, type GoalDetail, type Member, type MemberList } from '@ospa/contract'
 import { Client, hasLogin, invalid } from './api.js'
 import type { Args } from './args.js'
-import { addDays, CliError, instant, today, usage, week } from './common.js'
+import { CliError, instant, today, usage, week } from './common.js'
 import { install } from './install.js'
 import { mcpConfig } from './mcp-config.js'
 import { importPersonal } from './personal.js'
@@ -84,16 +84,24 @@ function blockTimes(data: Record<string, unknown>, current?: Block) {
 }
 
 async function getBlock(api: Client, id: string, date?: string) {
-  // The API only exposes block versions through the date range list.
-  const from = date ?? addDays(today(), -30)
-  const to = date ?? addDays(from, 61)
-  let cursor: string | null = null
-  do {
-    const page: BlockList = await api.call('GET /api/blocks', { from, to, cursor: cursor ?? undefined, limit: 200 })
-    const block = page.items.find(b => b.id === id.toLowerCase())
-    if (block && !block.busyOnly) return block
-    cursor = page.nextCursor
-  } while (cursor)
+  if (date === undefined) {
+    try {
+      const block = await api.call('GET /api/blocks/:id', {}, id)
+      if (!block.busyOnly) return block
+    } catch (err) {
+      if (!(err instanceof CliError && err.api?.error.code === 'not_found')) throw err
+    }
+  } else {
+    let cursor: string | null = null
+    do {
+      const page: BlockList = await api.call('GET /api/blocks', {
+        from: date, to: date, cursor: cursor ?? undefined, limit: 200,
+      })
+      const block = page.items.find(b => b.id === id.toLowerCase())
+      if (block && !block.busyOnly) return block
+      cursor = page.nextCursor
+    } while (cursor)
+  }
   throw new CliError('没有找到该日程，请用 --date 指定原日期')
 }
 

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { ApiError, Change, NoContent, appRoutes, endpoints, type Endpoints } from '@ospa/contract'
+import { ApiError, Change, NoContent, WriteHeaders, appRoutes, endpoints, type Endpoints } from '@ospa/contract'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 
@@ -35,6 +35,7 @@ function access(route: keyof Endpoints) {
 
 function openapi() {
   const paths: Record<string, Record<string, unknown>> = {}
+  const optionalHeaders = parameters(WriteHeaders.partial(), 'header')
   for (const [route, spec] of Object.entries(endpoints)) {
     const [method, url] = route.split(' ') as [string, string]
     if (/^\/api\/(cli|import|apps)\b/.test(url)) continue
@@ -46,7 +47,8 @@ function openapi() {
       parameters: [
         ...('params' in spec ? parameters(spec.params, 'path') : []),
         ...('query' in spec ? parameters(spec.query, 'query') : []),
-        ...('headers' in spec ? parameters(spec.headers, 'header') : []),
+        ...('headers' in spec ? parameters(spec.headers, 'header')
+          : method === 'PATCH' || method === 'DELETE' ? optionalHeaders : []),
       ],
       requestBody: 'body' in spec ? { required: true, content: content(schema(spec.body, 'input')) } : undefined,
       responses: {

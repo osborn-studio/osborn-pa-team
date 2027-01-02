@@ -47,17 +47,32 @@ const readGoal: ReadItem<Goal> = async (id, signal) => {
   return { ...goal, tasks: { done: active.filter(t => t.status === 'done').length, total: active.length } }
 }
 
+function pageRows<T>(items: T[], limit: number, group?: (item: T) => string) {
+  if (!group || items.length <= limit) return items.slice(0, limit)
+  // Reserve one place per group, then fill the page in the server's latest-change order.
+  const unseen = new Set(items.map(group))
+  const rows: T[] = []
+  for (const item of items) {
+    const first = unseen.delete(group(item))
+    if (first || rows.length + unseen.size < limit) rows.push(item)
+    if (rows.length === limit) break
+  }
+  return rows
+}
+
 // Keep the keyed checkbox mounted while verifying why a visible row left the open list.
 // Only the original list is used for counts. Switching filters remounts the list.
-function useRows<T extends Work>(items: T[], read?: ReadItem<T>) {
+function useRows<T extends Work>(items: T[], read?: ReadItem<T>, group?: (item: T) => string) {
   const [limit, setLimit] = useState(100)
   const [previous, setPrevious] = useState(items)
+  const rows = read ? previous : items
+  const visible = pageRows(rows, limit, group)
   useLayoutEffect(() => {
     if (!read || previous === items) return
     const ids = new Set(items.map(item => item.id))
     const next = [...items]
     const missing: T[] = []
-    previous.slice(0, limit).forEach((item, index) => {
+    visible.forEach((item, index) => {
       if (ids.has(item.id)) return
       next.splice(index, 0, item)
       missing.push(item)
@@ -82,8 +97,7 @@ function useRows<T extends Work>(items: T[], read?: ReadItem<T>) {
     for (let i = 0; i < Math.min(6, missing.length); i++) void check(read)
     return () => controller.abort()
   }, [items, read])
-  const rows = read ? previous : items
-  return { rows: rows.slice(0, limit), more: <MoreRows limit={limit} setLimit={setLimit} total={rows.length} /> }
+  return { rows: visible, more: <MoreRows limit={limit} setLimit={setLimit} total={rows.length} /> }
 }
 
 // Browsers can drop keyboard focus when DoneCheck disables the input during a write.
@@ -356,7 +370,7 @@ function GoalGroups({ items, byTime, status, reset }: {
     }
   }
 
-  const { rows, more } = useRows(items, status === 'open' ? readGoal : undefined)
+  const { rows, more } = useRows(items, status === 'open' ? readGoal : undefined, g => byTime ? g.bucket : g.quadrant)
   if (!rows.length) return status === 'open'
     ? <Empty><b>还没有要做的目标</b>点「新建目标」，写下你想完成的事。</Empty>
     : <Empty><b>没有符合条件的目标</b><button className="btn" onClick={reset}>看没做完的</button></Empty>
@@ -399,7 +413,6 @@ export function Goals({ owner }: { owner?: string, id?: string }) {
   const [status, setStatus] = useState<GoalFilter>('open')
   const goals = useLoad('GET /api/goals', { query: { owner, status: status === 'open' ? undefined : status } }, { poll: true })
   const byTime = view === '按时间'
-  // Page in the server's latest-change order so a move to a later group stays visible.
   const items = useMemo(() => goals.data?.items.filter(g => status === 'all' || g.status === status), [goals.data, status])
 
   if (owner) return <section className="panel goals-page">

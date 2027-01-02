@@ -17,7 +17,8 @@ curl -sS -H "Authorization: Bearer $OSPA_TOKEN" \
 
 - 用 `GET /api/members?unionId=on_…` 按飞书 `union_id` 查人。使用返回的在职成员 `id`，不要用应用自己的 ID。
 - 新建任务须传 `assigneeId`，新建目标、项目、OKR 和每条关键结果须传 `ownerId`。查个人当天安排用 `GET /api/today?user=成员ID`。
-- POST 写入使用 JSON，请求头加 `Content-Type: application/json` 和 `Idempotency-Key`。每次操作生成一个 UUID。7 天内重试同一请求请沿用原值，更换内容须换新值。
+- 用 `GET /api/blocks/:id` 读取任意日期的单条安排。与列表一样，无权查看详情时只返回忙碌时段（`busyOnly: true`），这类安排取消后返回 404。
+- 写入使用 JSON，请求头加 `Content-Type: application/json`。`Idempotency-Key` 在 POST 中必填，在 PATCH 中可选。每次操作生成一个 UUID。7 天内重试同一请求请沿用原值，更换内容须换新值。
 - PATCH 前先读取记录，把 `version` 放入请求体。遇到 409，请核对 `error.current` 后再修改。
 - 错误看 `error.code`、`error.message` 和 `error.fields`。401 请检查密钥，403 表示无权操作，404 表示记录不存在或不可见。每个应用每分钟最多 600 次请求，遇到 429 请按 `Retry-After` 指定的秒数等待。
 

@@ -587,7 +587,7 @@ it('完成无关联安排后继续编辑，保留草稿并用新版本保存', a
   let current: Block = own
   const changes: UpdateBlock[] = []
   fake({
-    'GET /api/blocks': () => list(current),
+    ['GET /api/blocks/' + own.id]: () => current,
     ['PATCH /api/blocks/' + own.id]: body => {
       const update = UpdateBlock.parse(body)
       changes.push(update)

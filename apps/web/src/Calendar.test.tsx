@@ -296,20 +296,21 @@ it('电脑月视图点空白在当天快速新建，点日期切到日视图', a
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('从飞书链接定位上海日期并只打开一次，保留其他参数', async () => {
-  const day = addDays(date, 15)
-  const load = vi.fn(() => list({ ...own, start: day + 'T03:00:00Z', end: day + 'T04:00:00Z' }))
-  fake({ 'GET /api/blocks': load }, '?org=ax&block=' + own.id + '#cal')
+it('从飞书链接定位半年后的上海日期并只打开一次，保留其他参数', async () => {
+  const day = addDays(date, 183)
+  const block = { ...own, start: day + 'T17:00:00Z', end: day + 'T18:00:00Z' }
+  const load = vi.fn(() => block)
+  fake({ 'GET /api/blocks': () => list(), ['GET /api/blocks/' + own.id]: load }, '?org=ax&block=' + own.id + '#cal')
   render(<App />)
   expect(await screen.findByRole('region', { name: '日历' })).toBeTruthy()
   await screen.findByRole('dialog', { name: own.title })
   expect(location.search).toBe('?org=ax')
-  expect(columns()[0]?.dataset.day).toBe(day)
+  expect(columns()[0]?.dataset.day).toBe(addDays(day, 1))
   await click('关闭')
   cleanup()
   render(<App />)
   await ready()
-  expect(load).toHaveBeenCalledTimes(4)
+  expect(load).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
@@ -319,6 +320,7 @@ it.each(['blocks', 'tasks', 'goals', 'today'])('飞书链接跨周等 %s 读完�
   let finish!: () => void
   const hold = new Promise<void>(resolve => { finish = resolve })
   fake({
+    ['GET /api/blocks/' + own.id]: () => block,
     'GET /api/blocks': async (_, url) => {
       const from = url.searchParams.get('from')
       if (from === monday(date)) return list()
@@ -347,9 +349,10 @@ it.each(['滚动', '换天', '打开其他安排'])('飞书链接读取期间%s�
   let finish!: () => void
   const hold = new Promise<void>(resolve => { finish = resolve })
   fake({
-    'GET /api/blocks': async (_, url) => {
-      if (action === '打开其他安排' && url.searchParams.get('from') === addDays(date, -30)) await hold
-      return list<Block>(own, imported)
+    'GET /api/blocks': () => list<Block>(own, imported),
+    ['GET /api/blocks/' + own.id]: async () => {
+      if (action === '打开其他安排') await hold
+      return own
     },
     'GET /api/goals': async () => { await hold; throw new Error('断网') },
   }, '?block=' + own.id + '#cal')
@@ -375,10 +378,8 @@ it('日历和任务读取失败，飞书链接仍等今日议程返回后再打�
   let finish!: () => void
   const hold = new Promise<void>(resolve => { finish = resolve })
   fake({
-    'GET /api/blocks': (_, url) => {
-      if (url.searchParams.get('from') === monday(date)) throw new Error('断网')
-      return list(own)
-    },
+    'GET /api/blocks': () => { throw new Error('断网') },
+    ['GET /api/blocks/' + own.id]: () => own,
     'GET /api/tasks': () => { throw new Error('断网') },
     'GET /api/today': async () => { await hold; throw new Error('断网') },
   }, '?block=' + own.id + '#cal')
@@ -733,18 +734,27 @@ it('日历支持拖入待办和移动已有安排，飞书日程保持只读', a
   expect(screen.getByRole('dialog').querySelector('form')).toBeNull()
 })
 
-it('未找到的飞书安排只提示一次，无效参数直接忽略', async () => {
-  const load = vi.fn(() => list())
-  fake({ 'GET /api/blocks': load }, '?block=' + own.id + '#cal')
+it.each(['已删除', '无权限', '仅忙碌', '已取消'])('飞书链接指向%s的安排时只提示一次', async state => {
+  const load = vi.fn(() => {
+    if (state === '仅忙碌') return { ...busy, id: own.id }
+    if (state === '已取消') return { ...own, status: 'cancelled' }
+    if (state === '无权限') return Response.json({ error: { code: 'forbidden', message: '没有操作权限。' } }, { status: 403 })
+    return Response.json({ error: { code: 'not_found', message: '找不到该记录。' } }, { status: 404 })
+  })
+  fake({ ['GET /api/blocks/' + own.id]: load }, '?block=' + own.id + '#cal')
   render(<App />)
-  await screen.findByText('没有找到这段安排，可能已经删除，或者不在前后一个月内。')
+  await screen.findByText('没有找到这段安排，可能已经删除，或者你没有权限查看。')
   expect(location.search).toBe('')
-  expect(load.mock.calls).toHaveLength(2)
-  cleanup()
+  expect(load).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('飞书安排链接的无效参数直接忽略', async () => {
+  const load = vi.fn(() => list())
   fake({ 'GET /api/blocks': load }, '?block=invalid#cal')
   render(<App />)
   await ready()
-  expect(load).toHaveBeenCalledTimes(3)
+  expect(load).toHaveBeenCalledTimes(1)
   expect(screen.queryByText(/没有找到这段安排/)).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
 })

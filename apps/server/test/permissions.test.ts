@@ -112,28 +112,45 @@ it.each(['private', 'managers', 'org'] as const)('shows cancelled %s blocks only
   const blocks = await createBlocks(owner, visibility, ['planned', 'done', 'cancelled'])
   const full = blocks.map(b => b.full)
   const busy = blocks.slice(0, 2).map(b => b.busy)
-  const paths = [range + '&user=' + owner, calendar]
   const org = visibility === 'org'
   const managers = visibility !== 'private'
-  function check(body: unknown, read: boolean, label: string) {
-    const { items } = BlockList.parse(body)
-    if (read) expect(items, label).toMatchObject(full)
+  async function check(get: (path: string, status: number) => Promise<unknown>, read: boolean) {
+    const list = BlockList.parse(await get(calendar, 200))
+    expect(await get(range + '&user=' + owner, 200)).toEqual(list)
+    if (read) expect(list.items).toMatchObject(full)
     else {
-      expect(JSON.stringify(body), label).not.toContain('日程')
-      expect.soft(items, label).toEqual(busy)
+      expect(JSON.stringify(list)).not.toContain('日程')
+      expect(list.items).toEqual(busy)
+    }
+    for (const { id } of full) {
+      const listed = list.items.find(b => b.id === id)
+      const detail = await get('blocks/' + id, listed ? 200 : 404)
+      if (listed) expect(detail).toEqual(listed)
+      else expect(detail).toMatchObject({ error: { code: 'not_found' } })
     }
   }
   for (const [viewer, read] of [[owner, true], [colleague, org], [manager, managers]] as const) {
-    for (const path of paths) check(await request(viewer, 'GET', path), read, viewer + ' ' + path)
+    await check((path, status) => request(viewer, 'GET', path, status), read)
   }
   for (const [role, read] of [['member', org], ['manager', managers]] as const) {
     const { token } = AppKey.parse(await request(manager, 'POST', 'apps', 201, { name: '助手' + role, role, access: 'read' }))
-    for (const path of paths) {
+    await check(async (path, status) => {
       const response = await app.inject({ url: '/api/' + path, headers: { authorization: 'Bearer ' + token } })
-      expect(response.statusCode, path).toBe(200)
-      check(response.json(), read, role + ' app ' + path)
-    }
+      expect(response.statusCode, role + ' app ' + path).toBe(status)
+      return response.json()
+    }, read)
   }
+})
+
+it('hides other companies’ blocks, deleted blocks and unknown ids', async () => {
+  const { owner, outsider } = await seed()
+  const { id } = BlockWrite.parse(await request(owner, 'POST', 'blocks', 201, { ...times, visibility: 'org' }))
+  const path = 'blocks/' + id
+  await request(outsider, 'GET', path, 404)
+  await request(owner, 'DELETE', path + '?version=1', 204)
+  await request(owner, 'GET', path, 404)
+  await request(owner, 'GET', 'blocks/' + randomUUID(), 404)
+  await request(owner, 'GET', 'blocks/T-1', 404)
 })
 
 it('skips private cancellations before paging a manager’s busy times', async () => {

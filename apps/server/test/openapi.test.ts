@@ -34,9 +34,11 @@ it('publishes OpenAPI 3.1 with bearer auth, contract parameters, responses and r
     if ('params' in spec) expect(op.parameters).toContainEqual(expect.objectContaining({
       name: 'id', in: 'path', required: true,
     }))
-    if ('headers' in spec) expect(op.parameters).toContainEqual(expect.objectContaining({
-      name: 'Idempotency-Key', in: 'header', required: true,
-    }))
+    if ('headers' in spec || method === 'PATCH' || method === 'DELETE') {
+      expect(op.parameters).toContainEqual(expect.objectContaining({
+        name: 'Idempotency-Key', in: 'header', required: 'headers' in spec,
+      }))
+    }
     if ('query' in spec) for (const name of Object.keys(spec.query.shape)) {
       expect(op.parameters).toContainEqual(expect.objectContaining({ in: 'query', name }))
     }

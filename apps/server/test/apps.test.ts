@@ -190,6 +190,7 @@ it.each(['read', 'write', 'person'])('checks every contract route as %s', async 
     'GET /api/projects/:id': ['read', 200, 'P-1'],
     'GET /api/projects/:id/reviews': ['read', 200, 'P-1'],
     'GET /api/blocks': ['read', 200, '', undefined, range],
+    'GET /api/blocks/:id': ['read', 200, block.id],
     'GET /api/today': ['read', 200, '', undefined, '?user=' + owner],
     'GET /api/team': ['read', 200],
     'GET /api/activity': ['read', 200],
@@ -353,12 +354,13 @@ it('prevents reactivating a person under an active app name', async () => {
   await request(manager, 'PATCH', 'members/' + member, 400, { active: true })
 })
 
-it('never replays a key even if a client supplied an idempotency header', async () => {
+it('ignores idempotency headers on app creation and key rotation and stores neither response', async () => {
   const { manager } = await seed()
   const headers = { origin, 'idempotency-key': randomUUID() }
   const cookies = { [session]: manager }
-  const response = await app.inject({ method: 'POST', url: '/api/apps', headers, cookies, payload: settings })
-  const issued = AppKey.parse(response.json())
+  const create = () => app.inject({ method: 'POST', url: '/api/apps', headers, cookies, payload: settings })
+  const issued = AppKey.parse((await create()).json())
+  expect((await create()).statusCode).toBe(400) // The name is taken, even with the same key.
   const rotate = () => app.inject({ method: 'POST', url: '/api/apps/' + issued.app.id + '/key', headers, cookies })
   const first = AppKey.parse((await rotate()).json())
   const second = AppKey.parse((await rotate()).json())
