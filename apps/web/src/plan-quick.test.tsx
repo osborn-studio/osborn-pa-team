@@ -1,13 +1,20 @@
 import { useState } from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Block, FreeSlot, Task } from '@ospa/contract'
-import { fake, now, self } from './fake'
+import { Calendar } from './Calendar'
+import { fake, list, now, self } from './fake'
 import { Quick } from './plan-quick'
 import { Notify, useNotice } from './ui'
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime('2027-01-05T15:07:00+08:00')
+})
+
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -90,6 +97,62 @@ it('先不排只保留新任务，刷新待排清单', async () => {
   expect(refresh).toHaveBeenCalledOnce()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it.each(['安排', '任务'])('撤回新任务时删除%s的答复丢失，重试发现已删除后完成两步撤回', async lost => {
+  const missing = Response.json({ error: { code: 'not_found', message: '没有找到这条记录。' } }, { status: 404 })
+  const remove = vi.fn().mockRejectedValueOnce(new Error('连接中断')).mockResolvedValueOnce(missing)
+  const removeBlock = lost === '安排' ? remove : vi.fn()
+  const removeTask = lost === '任务' ? remove : vi.fn()
+  fake({
+    'POST /api/tasks': () => task, 'POST /api/blocks': () => ({ ...block, overlaps: [] }),
+    ['DELETE /api/blocks/' + block.id]: removeBlock, ['DELETE /api/tasks/' + task.id]: removeTask,
+  })
+  render(<Form />)
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: task.title } })
+  await act(async () => click('保存'))
+  await act(async () => click('撤回'))
+  if (lost === '安排') expect(removeTask).not.toHaveBeenCalled()
+  await act(async () => click('重试'))
+  expect(document.querySelector('.toast')?.textContent).toBe('已撤回')
+  expect(removeBlock).toHaveBeenCalledTimes(lost === '安排' ? 2 : 1)
+  expect(removeTask).toHaveBeenCalledTimes(lost === '任务' ? 2 : 1)
+  const keys = remove.mock.calls.map(([, , init]) => new Headers(init.headers).get('Idempotency-Key'))
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+})
+
+it('任务已建好但时间没排上，换周另选空档后只给原任务排新时间', async () => {
+  const create = vi.fn(() => task)
+  const reserve = vi.fn(() => ({ ...block, overlaps: [] })).mockRejectedValueOnce(new Error('网络中断'))
+  fake({ 'GET /api/blocks': () => list(), 'POST /api/tasks': create, 'POST /api/blocks': reserve })
+  await act(async () => { render(<Calendar />) })
+  fireEvent.click(document.querySelector('[data-day="2027-01-05"]')!, { clientY: 30 })
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: task.title } })
+  await act(async () => click('保存'))
+  await act(async () => click('下一周'))
+  const form = screen.getByRole('dialog', { name: '新建' })
+  expect(form.textContent).toContain('另选一个空档')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '再排一次' }).disabled).toBe(true)
+  fireEvent.click(document.querySelector('[data-day="2027-01-13"]')!, { clientY: 60 })
+  expect(form.textContent).toContain('10:00–10:30')
+  await act(async () => click('再排一次'))
+  expect(create).toHaveBeenCalledOnce()
+  expect(reserve).toHaveBeenCalledTimes(2)
+  expect(reserve).toHaveBeenLastCalledWith({
+    taskId: task.id, start: '2027-01-13T10:00:00+08:00', end: '2027-01-13T10:30:00+08:00',
+  }, expect.anything(), expect.anything())
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('本周以外的快速新建和保存提示都写明月日、星期和时间', async () => {
+  const later = { start: '2027-01-13T10:00:00+08:00', end: '2027-01-13T10:30:00+08:00' }
+  fake({ 'POST /api/tasks': () => task, 'POST /api/blocks': () => ({ ...block, ...later, overlaps: [] }) })
+  render(<Form at={later} />)
+  expect(screen.getByRole('dialog').textContent).toContain('1 月 13 日，周三 10:00–10:30')
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: task.title } })
+  await act(async () => click('保存'))
+  expect(screen.getByText('任务已建好，排在1 月 13 日，周三 10:00–10:30')).toBeTruthy()
 })
 
 it('切到安排后输入法回车不提交，换位置保留名称，可保存和撤回', async () => {

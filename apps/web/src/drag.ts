@@ -5,13 +5,13 @@ import { titleOf } from './Schedule'
 
 export type Work = Goal | Task
 export type Source = { kind: 'pool', item: Work, length: number }
-  | { kind: 'move' | 'resize', block: Block }
+  | { kind: 'move' | 'resize', block: Block, grabbedDay?: string }
   | { kind: 'draw', date: string }
 export type Target = FreeSlot | 'pool'
 
 const minute = 60_000
 const step = 15 * minute
-const midnight = (date: string) => Date.parse(date + 'T00:00:00+08:00')
+export const midnight = (date: string) => Date.parse(date + 'T00:00:00+08:00')
 const snap = (at: number) => Math.round(at / step) * step
 const limit = (at: number, from: number, to: number) => Math.min(to, Math.max(from, at))
 
@@ -22,6 +22,10 @@ function stamp(at: number) {
 
 export function makeSlot(start: number, length: number): FreeSlot {
   return { start: stamp(start), end: stamp(start + Math.round(length * minute)) }
+}
+
+export function sameSlot(a: FreeSlot, b: FreeSlot) {
+  return Date.parse(a.start) === Date.parse(b.start) && Date.parse(a.end) === Date.parse(b.end)
 }
 
 type Box = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
@@ -75,8 +79,14 @@ export function freeSlots(date: string, blocks: Block[], length: number, now = -
   return slots
 }
 
-export function firstSlot(date: string, blocks: Block[], length: number) {
-  return freeSlots(date, blocks, length)[0] ?? makeSlot(midnight(date) + 9 * hour, length)
+export const noSlotToday = '今天没有空档了，换一天试试'
+
+export function firstSlot(date: string, blocks: Block[], length: number, now: number) {
+  const today = date === shanghai(now).slice(0, 10)
+  const free = freeSlots(date, blocks, length, today ? now : undefined)[0]
+  if (free) return free
+  const start = today ? (Math.floor(now / step) + 1) * step : midnight(date) + 9 * hour
+  if (!today || start + length * minute <= midnight(date) + 24 * hour) return makeSlot(start, length)
 }
 
 export function overlap(slot: FreeSlot, blocks: Block[], id?: string) {
@@ -86,12 +96,12 @@ export function overlap(slot: FreeSlot, blocks: Block[], id?: string) {
   return '和「' + titleOf(matches[0]) + '」' + (matches.length > 1 ? '等 ' + matches.length + ' 件' : '') + '时间重叠'
 }
 
-export function monthSlot(source: Source, date: string, blocks: Block[]) {
-  if (source.kind === 'pool') return firstSlot(date, blocks, source.length)
+export function monthSlot(source: Source, date: string, blocks: Block[], now: number) {
+  if (source.kind === 'pool') return firstSlot(date, blocks, source.length, now)
   if (source.kind !== 'move') return
   const { start, end } = source.block
-  const offset = Date.parse(start) - midnight(shanghai(start).slice(0, 10))
-  return makeSlot(midnight(date) + offset, (Date.parse(end) - Date.parse(start)) / minute)
+  const delta = midnight(date) - midnight(source.grabbedDay ?? shanghai(start).slice(0, 10))
+  return makeSlot(Date.parse(start) + delta, (Date.parse(end) - Date.parse(start)) / minute)
 }
 
 // Both grab and at are instants, even when they fall on opposite sides of midnight.
@@ -116,7 +126,11 @@ export function dragSlot(source: Source, grab: number, date: string, at: number,
     return makeSlot(start, (target - start) / minute)
   }
   const target = snap(start + delta)
-  return makeSlot(duration <= to - from ? limit(target, from, to - duration) : target, duration / minute)
+  if (end > midnight(shanghai(start).slice(0, 10)) + 24 * hour) return makeSlot(target, duration / minute)
+  // A newly opened day can show fewer hours than the original block occupies.
+  const fit = duration <= to - from ? limit(target, from, to - duration)
+    : limit(target, midnight(date), midnight(date) + 24 * hour - duration)
+  return makeSlot(fit, duration / minute)
 }
 
 export function edgeSpeed(y: number, top: number, bottom: number, armed: boolean) {

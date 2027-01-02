@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Block, Goal, Task } from '@ospa/contract'
 import * as api from './api'
 import type { Source, Target } from './drag'
@@ -7,8 +7,13 @@ import { fake, now, self } from './fake'
 import { usePlacement } from './plan-save'
 import { Notify, useNotice } from './ui'
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime('2027-01-05T08:07:00+08:00')
+})
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -33,11 +38,13 @@ const path = '/api/blocks/' + block.id
 const answer = { ...block, ...slot, version: 9 }
 const move = { kind: 'move', block } as const
 const conflict = (current: Block) => Response.json({ error: { code: 'conflict', message: '已有更新', current } }, { status: 409 })
+const missing = () => Response.json({ error: { code: 'not_found', message: '没有找到这条记录。' } }, { status: 404 })
 
 function mount(source: Source, target: Target = slot) {
   const placed = vi.fn()
+  let week = 'A'
   function Calendar({ blocks }: { blocks: Block[] }) {
-    const { place, busy, pending, feedback } = usePlacement(blocks, placed)
+    const { place, busy, pending, feedback } = usePlacement(blocks, placed, false, week)
     return <>
       <button onClick={() => place(source, target)}>放下</button>
       {busy && <span>正在保存</span>}
@@ -51,7 +58,8 @@ function mount(source: Source, target: Target = slot) {
   }
   const { rerender } = render(<Page blocks={[block]} />)
   fireEvent.click(screen.getByRole('button', { name: '放下' }))
-  return { placed, update: (...blocks: Block[]) => rerender(<Page blocks={blocks} />) }
+  const update = (...blocks: Block[]) => rerender(<Page blocks={blocks} />)
+  return { placed, update, nextWeek() { week = 'B'; update() } }
 }
 
 async function click(name: string) {
@@ -167,6 +175,133 @@ it('移动失败回退，重试沿用时间、版本和请求键', async () => {
   const keys = requests.mock.calls.map(call => call[3])
   expect(keys[0]).toBeTruthy()
   expect(keys[0]).toBe(keys[1])
+})
+
+it('移动失败后换周再重试成功，不等新的一周读到原安排', async () => {
+  const patch = vi.fn().mockRejectedValueOnce(new Error('连接中断')).mockResolvedValue({ ...answer, overlaps: [] })
+  fake({ ['PATCH ' + path]: patch })
+  const { nextWeek } = mount(move)
+  await screen.findByRole('alert')
+  nextWeek()
+  await click('重试')
+  await screen.findByText(/已改到/)
+  expect(screen.queryByText('正在保存')).toBeNull()
+  expect(screen.queryByTestId('pending')).toBeNull()
+})
+
+it('移动已保存但答复丢失，重试无差异后保存，撤回回到最初的时间', async () => {
+  let server: Extract<Block, { busyOnly: false }> = block
+  const keys: string[] = []
+  fake({ ['PATCH ' + path]: (body, _, init) => {
+    keys.push((init.headers as Record<string, string>)['Idempotency-Key']!)
+    const { version, start, end } = body as typeof slot & { version: number }
+    if (version !== server.version) return conflict(server)
+    server = { ...server, start: new Date(start).toISOString(), end: new Date(end).toISOString(), version: version + 1 }
+    if (keys.length === 1) throw new Error('答复丢失')
+    return { ...server, overlaps: [] }
+  } })
+  mount(move)
+  await click('重试')
+  await screen.findByText(/没有差异/)
+  await click('保存')
+  await click('撤回')
+  await screen.findByText('已撤回')
+  expect([Date.parse(server.start), Date.parse(server.end)]).toEqual([Date.parse(block.start), Date.parse(block.end)])
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  expect(new Set(keys).size).toBe(3)
+})
+
+it('撤回排期时删除答复丢失，重试已不存在也算撤回', async () => {
+  const remove = vi.fn().mockRejectedValueOnce(new Error('答复丢失')).mockImplementation(missing)
+  fake({ 'POST /api/blocks': () => ({ ...answer, overlaps: [] }), ['DELETE ' + path]: remove })
+  mount({ kind: 'pool', item: task, length: 30 })
+  await click('撤回')
+  await screen.findByText(/没有撤回/)
+  await click('重试')
+  await screen.findByText('已撤回')
+  const keys = remove.mock.calls.map(([, , init]) => init.headers['Idempotency-Key'])
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  expect(screen.queryByTestId('pending')).toBeNull()
+})
+
+it('别处已取消的安排显示状态冲突，保留我的也只刷新，不再写入', async () => {
+  const patch = vi.fn(() => conflict({ ...block, status: 'cancelled', version: 7 }))
+  const refresh = vi.fn()
+  window.addEventListener('data-changed', refresh, { once: true })
+  fake({ ['PATCH ' + path]: patch })
+  const { placed } = mount(move)
+  const dialog = within(await screen.findByRole('dialog', { name: '保存冲突' }))
+  expect(dialog.getByRole('row', { name: /状态 已取消 已安排/ })).toBeTruthy()
+  expect(dialog.getByRole('columnheader', { name: '我的版本' })).toBeTruthy()
+  expect(dialog.getByText('这段安排已在别处取消')).toBeTruthy()
+  await click('保留我的')
+  await screen.findByText('这段安排已在别处取消')
+  expect(patch).toHaveBeenCalledOnce()
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(placed).not.toHaveBeenCalled()
+  expect(screen.queryByText(/已改到/)).toBeNull()
+})
+
+it('移动答复本身已取消也不能报告改时成功', async () => {
+  fake({ ['PATCH ' + path]: () => ({ ...answer, status: 'cancelled', overlaps: [] }) })
+  const { placed } = mount(move)
+  await screen.findByText('这段安排已在别处取消')
+  expect(placed).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: '撤回' })).toBeNull()
+})
+
+it('别处已完成的安排显示状态冲突，保留我的只改时间，不取消完成', async () => {
+  const done = { ...block, status: 'done', version: 7 } as const
+  const patch = vi.fn().mockImplementationOnce(() => conflict(done)).mockResolvedValue({ ...done, ...slot, version: 8, overlaps: [] })
+  fake({ ['PATCH ' + path]: patch })
+  mount(move)
+  expect(await screen.findByRole('row', { name: /状态 已完成 已安排/ })).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: '我的版本' })).toBeTruthy()
+  expect(screen.getByText('「保留我的」只改时间，不改状态。')).toBeTruthy()
+  await click('保留我的')
+  await screen.findByText(/已改到/)
+  expect(patch.mock.calls[1]![0]).toEqual({ ...slot, version: 7 })
+})
+
+it('移动失败可以关闭，放弃这次尝试及其请求键', async () => {
+  const patch = vi.fn().mockRejectedValue(new Error('连接中断'))
+  fake({ ['PATCH ' + path]: patch })
+  mount(move)
+  await screen.findByRole('alert')
+  await click('关闭')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByTestId('pending')).toBeNull()
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  await click('放下')
+  await screen.findByRole('alert')
+  expect(new Set(patch.mock.calls.map(([, , init]) => init.headers['Idempotency-Key'])).size).toBe(2)
+})
+
+it('待排任务已不存在时说明原因，只能关闭', async () => {
+  fake({ 'POST /api/blocks': missing })
+  mount({ kind: 'pool', item: task, length: 30 })
+  expect((await screen.findByRole('alert')).textContent).toMatch(/不存在|没有找到/)
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  await click('关闭')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('拖回清单时安排已不存在，也只提供关闭', async () => {
+  fake({ ['PATCH ' + path]: missing })
+  mount({ kind: 'move', block: { ...block, task: { id: task.id, ref: task.ref, title: task.title } } }, 'pool')
+  await screen.findByRole('alert')
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  await click('关闭')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('移到本周之外时说明月日和星期', async () => {
+  const next = { start: '2027-01-13T10:00:00+08:00', end: '2027-01-13T11:00:00+08:00' }
+  fake({ ['PATCH ' + path]: () => ({ ...answer, ...next, overlaps: [] }) })
+  mount(move, next)
+  await screen.findByText('已改到 1 月 13 日，周三 10:00–11:00')
 })
 
 it.each([task, goal])('拖回清单取消关联项的排期，撤回恢复原状态', async item => {

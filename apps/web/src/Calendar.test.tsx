@@ -5,6 +5,7 @@ import { App } from './App'
 import { Calendar } from './Calendar'
 import { addDays, monday, monthDay, today, weekday } from './dates'
 import { fake, list, me, now, other, self } from './fake'
+import { Account } from './ui'
 
 afterEach(() => {
   cleanup()
@@ -45,7 +46,8 @@ async function click(name: string | RegExp) {
 
 function expectDraft(day: string, time: string) {
   const dialog = within(screen.getByRole('dialog', { name: '新建' }))
-  expect(dialog.getByText(weekday(day) + ' ' + time)).toBeTruthy()
+  const prefix = monday(day) === monday(today()) ? '' : monthDay(day) + '，'
+  expect(dialog.getByText(prefix + weekday(day) + ' ' + time)).toBeTruthy()
   expect(document.querySelector('.plan-preview')?.closest('[data-day],[data-mday]')?.getAttribute(
     document.querySelector('.plan-month') ? 'data-mday' : 'data-day')).toBe(day)
   return dialog
@@ -542,6 +544,93 @@ it('日历拖动和写入期间暂停自动刷新，写入结束后恢复', asyn
   expect(load).toHaveBeenCalledTimes(3)
 })
 
+it.each(['拖动取消', '打开对话框'])('首次读取今日议程时%s，待排任务不会卡在正在读取', async how => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const load = vi.fn(async () => {
+    await held
+    return { date, blocks: [], focus: null, goals: [], dueTasks: [], reviews: [], freeSlots: [] }
+  })
+  fake({ 'GET /api/blocks': () => list(own), 'GET /api/tasks': () => list(task), 'GET /api/today': load })
+  await act(async () => { render(<Account value={me}><Calendar /></Account>) })
+  const entry = screen.getByRole('button', { name: /^整理材料/ })
+  if (how === '拖动取消') {
+    fireEvent.pointerDown(entry, { ...mouse, clientY: 10 })
+    fireEvent.pointerMove(window, { ...mouse, clientY: 30 })
+  } else fireEvent.click(entry)
+  await act(async () => { release() })
+  if (how === '拖动取消') {
+    expect(screen.queryByText(task.title)).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+  } else expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(screen.getByText(task.title)).toBeTruthy()
+  expect(load).toHaveBeenCalledOnce()
+})
+
+it('勾选后拖动另一段安排，读取结果等到取消拖动时才显示', async () => {
+  const second = { ...own, id: crypto.randomUUID(), title: '第二段' }
+  let current: Block = own
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const load = vi.fn(async () => {
+    if (current.status === 'done') await held
+    return list<Block>(current, second)
+  })
+  fake({ 'GET /api/blocks': load, ['PATCH /api/blocks/' + own.id]: () => {
+    current = { ...own, version: 2, status: 'done' }
+    return { ...current, overlaps: [] }
+  } })
+  await act(async () => { render(<Calendar />) })
+  await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: '完成安排：整理材料' })) })
+  fireEvent.pointerDown(screen.getByRole('button', { name: /^第二段/ }), { ...mouse, clientY: 10 })
+  fireEvent.pointerMove(window, { ...mouse, clientY: 30 })
+  await act(async () => { release() })
+  expect(screen.queryByRole('checkbox', { name: '取消完成安排：整理材料' })).toBeNull()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.getByRole('checkbox', { name: '取消完成安排：整理材料' })).toBeTruthy()
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
+it('拖动中多次刷新，放下时只应用最新一次，迟到的旧列表不能覆盖', async () => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const load = vi.fn().mockReturnValueOnce(list(own))
+    .mockReturnValueOnce(list({ ...own, title: '已过期' }))
+    .mockImplementationOnce(async () => { await held; return list() })
+    .mockReturnValue(list({ ...own, title: '最新安排' }))
+  fake({ 'GET /api/blocks': load })
+  await act(async () => { render(<Calendar />) })
+  fireEvent.dragStart(window)
+  for (let i = 0; i < 3; i++) {
+    await act(async () => { window.dispatchEvent(new Event('data-changed')) })
+    expect(screen.getByText(own.title)).toBeTruthy()
+  }
+  fireEvent.drop(window)
+  expect(screen.getByText('最新安排')).toBeTruthy()
+  await act(async () => { release() })
+  fireEvent.dragEnd(window)
+  expect(screen.getByText('最新安排')).toBeTruthy()
+  expect(load).toHaveBeenCalledTimes(4)
+})
+
+it('拖动结束前刚收到刷新通知，跳过过期的暂存结果，等待读取新列表', async () => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const load = vi.fn().mockReturnValueOnce(list(own)).mockReturnValueOnce(list({ ...own, title: '已过期' }))
+    .mockImplementation(async () => { await held; return list({ ...own, title: '最新安排' }) })
+  fake({ 'GET /api/blocks': load })
+  await act(async () => { render(<Calendar />) })
+  fireEvent.dragStart(window)
+  await act(async () => { window.dispatchEvent(new Event('data-changed')) })
+  await act(async () => {
+    window.dispatchEvent(new Event('data-changed'))
+    window.dispatchEvent(new Event('dragend'))
+  })
+  expect(screen.queryByText('已过期')).toBeNull()
+  await act(async () => { release() })
+  expect(screen.getByText('最新安排')).toBeTruthy()
+})
+
 it('今日完成安排时暂停自动刷新，恢复可见也不抢先读取', async () => {
   vi.useFakeTimers()
   const load = vi.fn(() => ({ date, blocks: [own], goals: [], focus: null, dueTasks: [], reviews: [], freeSlots: [] }))
@@ -750,6 +839,8 @@ it('写了一半换周，读不到新一周时保留名字，不能提交，重�
 })
 
 it('月视图拖到已显示四条的日期也立即显示正在保存', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(date + 'T08:00:00+08:00')
   const listForDay = Array.from({ length: 4 }, (_, i) => ({ ...own, id: crypto.randomUUID(), title: '会议' + i, start: date + 'T09:00:00+08:00' }))
   let resolve!: () => void
   const wait = new Promise<void>(done => { resolve = done })
@@ -772,6 +863,168 @@ it('月视图拖到已显示四条的日期也立即显示正在保存', async (
   expect(cell.textContent).toContain('正在保存')
   await act(async () => { resolve() })
   expect(post).toHaveBeenCalledWith({ taskId: task.id, start: saved.start, end: saved.end }, expect.anything(), expect.anything())
+})
+
+const tuesday = '2027-01-05'
+const at = (time: string, day = tuesday) => day + 'T' + time + ':00+08:00'
+const cellAt = (day: string) => document.querySelector<HTMLElement>('[data-mday="' + day + '"]')!
+const overCell = { ...mouse, clientX: 350, clientY: 350 }
+
+it('周一凌晨抓住跨夜安排，拖到上周结束，列表不再包含它时仍能新建', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(at('10:00'))
+  const night = { ...own, start: at('23:00', '2027-01-03'), end: at('01:00', '2027-01-04') }
+  const patch = vi.fn((body: unknown) => ({ ...night, ...UpdateBlock.parse(body), version: 2, overlaps: [] }))
+  fake({
+    'GET /api/blocks': () => patch.mock.calls.length ? list() : list(night),
+    ['PATCH /api/blocks/' + own.id]: patch,
+  })
+  await act(async () => { render(<Calendar />) })
+  const monday = columns()[0]!
+  fireEvent.pointerDown(screen.getByRole('button', { name: /^整理材料/ }), { ...mouse, clientY: 59 })
+  fireEvent.pointerMove(window, { ...mouse, clientY: 0 })
+  await act(async () => { fireEvent.pointerUp(window, { ...mouse, clientY: 0 }) })
+  expect(patch.mock.calls[0]?.[0]).toEqual({ version: 1, start: at('22:00', '2027-01-03'), end: at('00:00', '2027-01-04') })
+  fireEvent.click(monday, { clientY: 30, detail: 1 })
+  fireEvent.click(monday, { clientY: 60 })
+  expect(screen.getByRole('dialog', { name: '新建' })).toBeTruthy()
+})
+
+it('排期失败后换周重试，保存到原周，新一周仍能新建', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(at('08:07'))
+  const post = vi.fn().mockRejectedValueOnce(new Error('断网'))
+    .mockReturnValue({ ...own, start: at('09:00'), end: at('09:30'), overlaps: [] })
+  fake({ 'GET /api/blocks': () => list(), 'GET /api/tasks': () => list(task), 'POST /api/blocks': post }, '#cal')
+  await act(async () => { render(<App />) })
+  fireEvent.click(screen.getByRole('button', { name: '排期 准备合同' }))
+  for (const name of ['排到周二 09:00–09:30', '下一周', '重试']) {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+  }
+  expect(post.mock.calls.map(([body]) => body)).toEqual(Array(2).fill({ taskId: task.id, start: at('09:00'), end: at('09:30') }))
+  expect(document.querySelector('.toast')?.textContent).toContain('已排到')
+  fireEvent.click(columns()[0]!, { clientY: 30 })
+  expect(screen.getByRole('dialog', { name: '新建' })).toBeTruthy()
+})
+
+async function monthPage(time: string, routes: Parameters<typeof fake>[0] = {}) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(at(time))
+  fake({ 'GET /api/blocks': () => list(), 'GET /api/tasks': () => list(task), ...routes }, '#cal')
+  await act(async () => { render(<App />) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '月' })) })
+  vi.spyOn(cellAt(tuesday), 'getBoundingClientRect').mockReturnValue(new DOMRect(300, 300, 200, 200))
+}
+
+it('排期后取消下一次拖动，读屏提示取消，上一条撤回仍可用', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(at('15:07'))
+  let saved: Block | undefined
+  const remove = vi.fn()
+  fake({
+    'GET /api/tasks': () => saved ? list() : list(task),
+    'GET /api/blocks': () => saved ? list(saved) : list(),
+    'POST /api/blocks': () => {
+      saved = { ...own, start: at('15:15'), end: at('15:45'), title: task.title }
+      return { ...saved, overlaps: [] }
+    },
+    ['DELETE /api/blocks/' + own.id]: remove,
+  }, '#cal')
+  await act(async () => { render(<App />) })
+  fireEvent.click(screen.getByRole('button', { name: '排期 准备合同' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '排到周二 15:15–15:45' })) })
+  const undo = screen.getByRole('button', { name: '撤回' })
+  fireEvent.pointerDown(screen.getByRole('button', { name: /^准备合同/ }), { ...mouse, clientY: 10 })
+  fireEvent.pointerMove(window, { ...mouse, clientY: 30 })
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(undo.isConnected).toBe(true)
+  expect(document.querySelector('.plan-page > [aria-live]')?.textContent).toContain('已取消')
+  await act(async () => { fireEvent.click(undo) })
+  expect(remove).toHaveBeenCalledOnce()
+})
+
+it('月视图 15:07 拖到今天，排到 15:15 后任务离开待排清单', async () => {
+  let saved: Block | undefined
+  const post = vi.fn((body: unknown) => {
+    const { start, end } = CreateBlock.parse(body)
+    saved = { ...own, start, end, title: task.title }
+    return { ...saved, overlaps: [] }
+  })
+  await monthPage('15:07', {
+    'GET /api/tasks': () => list({ ...task, nextBlockAt: saved && Date.parse(saved.start) >= Date.now() ? saved.start : null }),
+    'GET /api/blocks': () => saved ? list(saved) : list(), 'POST /api/blocks': post,
+  })
+  const pick = screen.getByRole('button', { name: '排期 准备合同' })
+  fireEvent.pointerDown(pick, { ...mouse, clientY: 10 })
+  fireEvent.pointerMove(window, overCell)
+  await act(async () => { fireEvent.pointerUp(window, overCell) })
+  expect(post.mock.calls[0]?.[0]).toEqual({ taskId: task.id, start: at('15:15'), end: at('15:45') })
+  expect(pick.isConnected).toBe(false)
+})
+
+it('月视图点今天空白和选别的时间都从当前时间往后找', async () => {
+  await monthPage('15:07')
+  fireEvent.click(cellAt(tuesday))
+  const draft = expectDraft(tuesday, '15:15–15:45')
+  fireEvent.click(draft.getByRole('button', { name: '关闭' }))
+  fireEvent.click(screen.getByRole('button', { name: '排期 准备合同' }))
+  fireEvent.click(screen.getByRole('button', { name: '选别的时间' }))
+  expect(screen.getByLabelText<HTMLInputElement>('开始时间').value).toBe(tuesday + 'T15:15')
+})
+
+it.each(['拖入', '点空白', '选别的时间'])('今天已放不下半小时，%s 都提示换一天，不打开表单或保存', async how => {
+  const post = vi.fn()
+  await monthPage('23:40', { 'POST /api/blocks': post })
+  const pick = screen.getByRole('button', { name: '排期 准备合同' })
+  if (how === '拖入') {
+    fireEvent.pointerDown(pick, { ...mouse, clientY: 10 })
+    fireEvent.pointerMove(window, overCell)
+    await act(async () => { fireEvent.pointerUp(window, overCell) })
+  } else if (how === '点空白') fireEvent.click(cellAt(tuesday))
+  else {
+    fireEvent.click(pick)
+    fireEvent.click(screen.getByRole('button', { name: '选别的时间' }))
+  }
+  expect(post).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByText('今天没有空档了，换一天试试')).toBeTruthy()
+})
+
+it.each(['2027-01-13', '2027-01-14'])('月视图从跨夜安排的第二天抓取，按抓取格到 %s 的天数移动', async day => {
+  const night = { ...own, start: at('23:00', '2027-01-12'), end: at('01:00', '2027-01-13') }
+  const patch = vi.fn((body: unknown) => ({ ...night, ...UpdateBlock.parse(body), version: 2, overlaps: [] }))
+  await monthPage('15:07', { 'GET /api/blocks': () => list(night), ['PATCH /api/blocks/' + own.id]: patch })
+  const entry = within(cellAt('2027-01-13')).getByRole('button', { name: /^整理材料/ })
+  vi.spyOn(cellAt(day), 'getBoundingClientRect').mockReturnValue(new DOMRect(500, 300, 200, 200))
+  const end = { ...overCell, clientX: 550 }
+  fireEvent.pointerDown(entry, { ...end, clientX: day === '2027-01-13' ? 545 : 450 })
+  fireEvent.pointerMove(window, end)
+  await act(async () => { fireEvent.pointerUp(window, end) })
+  if (day === '2027-01-13') expect(patch).not.toHaveBeenCalled()
+  else expect(patch.mock.calls[0]?.[0]).toEqual({ start: at('23:00', '2027-01-13'), end: at('01:00', day), version: 1 })
+})
+
+it('跨周移动时浮签、保存消息、读屏和可选空档都写明日期', async () => {
+  let current: Block = { ...own, start: at('10:00'), end: at('11:00') }
+  await monthPage('15:07', {
+    'GET /api/blocks': () => list(current),
+    ['PATCH /api/blocks/' + own.id]: body => {
+      current = { ...own, ...UpdateBlock.parse(body), version: 2 }
+      return { ...current, overlaps: [] }
+    },
+  })
+  const cell = cellAt('2027-01-13')
+  vi.spyOn(cell, 'getBoundingClientRect').mockReturnValue(new DOMRect(500, 300, 200, 200))
+  const end = { ...overCell, clientX: 550 }
+  fireEvent.pointerDown(screen.getByRole('button', { name: /^整理材料/ }), overCell)
+  fireEvent.pointerMove(window, end)
+  const when = '1 月 13 日，周三 10:00–11:00'
+  expect(document.querySelector('.plan-drag-label')?.textContent).toContain(when)
+  await act(async () => { fireEvent.pointerUp(window, end) })
+  expect(document.querySelector('.toast')?.textContent).toContain('已改到 ' + when)
+  expect(document.querySelector('.plan-page > [aria-live]')?.textContent).toContain(when)
+  fireEvent.click(screen.getByRole('button', { name: '排期 准备合同' }))
+  expect(within(cell).getByRole('button', { name: '排到1 月 13 日，周三 09:00–09:30' })).toBeTruthy()
 })
 
 it.each(['expired', 'read', 'off', 'write'] as const)('飞书状态为 %s 时说明可用范围和设置入口', async status => {

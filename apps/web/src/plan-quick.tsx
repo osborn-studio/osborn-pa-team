@@ -1,24 +1,27 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Block, BlockWrite, FreeSlot, Task } from '@ospa/contract'
-import { message, refresh, request, RequestError } from './api'
-import { monthDay, range, shanghai, weekday } from './dates'
+import { message, refresh, removeBlock, request, RequestError } from './api'
+import { monthDay, planDay, range, shanghai, weekday } from './dates'
 import { overlap } from './drag'
 import { Icon } from './icons'
 import { Notify, SaveButton, Status } from './ui'
 
 type Draft = { type: 'task' | 'block', title: string, slot: FreeSlot }
-type PartialSave = { reason: string, retry: () => Promise<boolean>, skip: () => void }
+type PartialSave = { reason: string, task: Task }
 
 function undoCreation(block: BlockWrite, task?: Task) {
+  const blockKey = crypto.randomUUID()
+  const taskKey = task && crypto.randomUUID()
   let removed = false
   return async () => {
     try {
       if (!removed) {
-        await request('DELETE /api/blocks/:id', { params: { id: block.id }, query: { version: block.version } })
+        await removeBlock(block.id, block.version, blockKey)
         removed = true
       }
-      if (task) await request('DELETE /api/tasks/:id', { params: { id: task.id }, query: { version: task.version } })
+      if (task) await request('DELETE /api/tasks/:id', { params: { id: task.id }, query: { version: task.version } }, undefined, taskKey)
     } catch (error) {
+      if (removed && error instanceof RequestError && error.detail.code === 'not_found') return
       const reason = error instanceof RequestError && error.detail.code === 'conflict'
         ? '记录已有新的修改，请刷新后查看。' : message(error)
       throw new Error((removed ? '时间已取消，任务还在。' : '') + reason)
@@ -41,8 +44,9 @@ function useCreateWithTime() {
     return keys.current.get(input)!
   }
 
-  async function save(draft: Draft, task?: Task): Promise<boolean> {
+  async function save(draft: Draft): Promise<boolean> {
     const { type, title, slot } = draft
+    let task = failed?.task
     setBusy(true)
     setError('')
     try {
@@ -52,13 +56,13 @@ function useCreateWithTime() {
       }
       const body = task ? { ...slot, taskId: task.id } : { ...slot, title }
       const block = await request('POST /api/blocks', { body }, undefined, key(body))
-      const when = weekday(shanghai(slot.start).slice(0, 10)) + ' ' + range(slot.start, slot.end)
+      const when = planDay(shanghai(slot.start).slice(0, 10)) + ' ' + range(slot.start, slot.end)
       const warning = overlap(slot, block.overlaps)
       notify((task ? '任务' : '安排') + '已建好，排在' + when + (warning ? '，' + warning : ''), undoCreation(block, task))
       refresh()
       return true
     } catch (e) {
-      if (task) setFailed({ reason: message(e), retry: () => save(draft, task), skip: refresh })
+      if (task) setFailed({ reason: message(e), task })
       else setError(message(e))
       return false
     } finally {
@@ -112,6 +116,7 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
   const composing = useRef(false)
   const errorId = useId()
   const date = shanghai(slot.start).slice(0, 10)
+  const day = planDay(date)
   const warning = overlap(slot, blocks)
   const label = (type === 'task' ? '任务' : '安排') + '名称'
 
@@ -122,7 +127,7 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
     }
   }, [])
   useLayoutEffect(() => { input.current?.focus({ preventScroll: true }) }, [slot, type])
-  useLayoutEffect(() => { onBusy(busy || !!failed) }, [busy, failed, onBusy])
+  useLayoutEffect(() => { onBusy(busy) }, [busy, onBusy])
   useLayoutEffect(() => () => onBusy(false), [onBusy])
 
   useLayoutEffect(() => {
@@ -149,7 +154,7 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
 
   function dismiss() {
     if (busy) return
-    failed?.skip()
+    if (failed) refresh()
     close()
   }
 
@@ -173,7 +178,7 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
   })
 
   async function submit() {
-    if (disabled || busy || failed || composing.current) return
+    if (disabled || busy || composing.current) return
     if (!title.trim()) {
       setInvalid(true)
       input.current?.focus()
@@ -185,7 +190,7 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
   return <form ref={form} role="dialog" aria-label="新建" className="plan-quick"
     onSubmit={event => { event.preventDefault(); void submit() }}>
     <div className="actions">
-      <b>{weekday(date)}<span className={dated ? undefined : 'sr'}>，{monthDay(date)}</span> {range(slot.start, slot.end)}</b>
+      <b>{day}{day === weekday(date) && <span className={dated ? undefined : 'sr'}>，{monthDay(date)}</span>} {range(slot.start, slot.end)}</b>
       <button type="button" className="btn icon small" aria-label="关闭" disabled={busy} onClick={dismiss}>
         <Icon name="close" />
       </button>
@@ -193,11 +198,10 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
     {disabled && <Status kind="note">{dated ? '请切回原日期，或另选一个空档。' : '请等日历读好或保存完成。'}</Status>}
     {failed ? <>
       <div role="alert"><Status kind="bad">任务已建好，时间没排上。{failed.reason}</Status></div>
+      {warning && <Status kind="warn">{warning}</Status>}
       <div className="actions">
         <button type="button" className="btn text" disabled={busy} onClick={dismiss}>先不排</button>
-        <SaveButton className="btn primary" busy={busy} disabled={disabled} onClick={async () => {
-          if (await failed.retry()) close()
-        }}>再排一次</SaveButton>
+        <SaveButton type="submit" className="btn primary" busy={busy} disabled={disabled}>再排一次</SaveButton>
       </div>
     </> : <>
       <div className="seg" role="group" aria-label="要新建什么">

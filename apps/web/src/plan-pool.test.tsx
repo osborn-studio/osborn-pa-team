@@ -62,7 +62,7 @@ it('只列自己未排的任务，进行中和将来的排期都算，逾期排�
   expect(first.textContent).toContain('今天，1 月 8 日截止')
   expect(first.textContent).toContain('已留 周二 13:00–14:00')
   const later = pool().getByRole('button', { name: '排期 回访' })
-  expect(later.textContent).toContain('已留 周四 16:00')
+  expect(later.textContent).toContain('已留 1 月 14 日，周四 16:00')
   expect(later.textContent).not.toContain('–')
   expect(pool().getByText('给目标留一段时间，不改截止日期。')).toBeTruthy()
 })
@@ -135,6 +135,53 @@ function activate(control: HTMLElement, key: 'Enter' | ' ') {
   expect(fireEvent.keyUp(control, { key })).toBe(true)
   fireEvent.click(control, { detail: 0 })
 }
+
+it.each([
+  { before: true, after: true, next: '下一件' },
+  { before: true, after: false, next: '上一件' },
+  { before: false, after: false, next: '任务 0' },
+])('键盘勾选任务后焦点移到$next', async ({ before, after, next }) => {
+  const previous = before ? [{ ...task, id: crypto.randomUUID(), title: '上一件' }] : []
+  const following = after ? [{ ...task, id: crypto.randomUUID(), title: '下一件' }] : []
+  const finish = vi.fn(() => ({ ...task, version: 3, status: 'done' }))
+  fake({
+    'GET /api/tasks': () => list(...previous, ...(finish.mock.calls.length ? [] : [task]), ...following),
+    'GET /api/goals': () => list(goal),
+    ['PATCH /api/tasks/' + task.id]: finish,
+  })
+  await act(async () => { render(<Page />) })
+  const box = pool().getByRole('checkbox', { name: '完成：核对报价' })
+  await act(async () => {
+    activate(box, ' ')
+    box.blur() // 浏览器可能在保存时因勾选框停用而移走焦点。
+  })
+  expect(box.isConnected).toBe(false)
+  const target = before || after ? pool().getByRole('checkbox', { name: '完成：' + next })
+    : pool().getByRole('heading', { name: next })
+  expect(document.activeElement).toBe(target)
+  if (!before && !after) expect(target.getAttribute('tabindex')).toBe('-1')
+})
+
+it.each([false, true])('未聚焦该行或保存期间移到别处，任务消失时不抢焦点（键盘 %s）', async keyboard => {
+  let finish!: () => void
+  const patch = vi.fn(() => new Promise(resolve => {
+    finish = () => resolve({ ...task, version: 3, status: 'done' })
+  }))
+  fake({
+    'GET /api/tasks': () => patch.mock.calls.length ? list() : list(task),
+    ['PATCH /api/tasks/' + task.id]: patch,
+  })
+  await act(async () => { render(<Page />) })
+  const box = pool().getByRole('checkbox', { name: '完成：核对报价' })
+  if (keyboard) {
+    activate(box, ' ')
+    screen.getByRole('button', { name: '下一周' }).focus()
+  } else fireEvent.click(box)
+  const focused = document.activeElement
+  await act(async () => { finish() })
+  expect(box.isConnected).toBe(false)
+  expect(document.activeElement).toBe(focused)
+})
 
 it('键盘选择任务、调整时长、放入空档，排好后焦点跟到新安排', async () => {
   const placed = { ...block, start: at('10:15'), end: at('11:45'), title: null, task: link(task) }

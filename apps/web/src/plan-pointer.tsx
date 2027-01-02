@@ -1,8 +1,8 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Press, type RefObject } from 'react'
-import type { Block, FreeSlot } from '@ospa/contract'
-import { addDays, hours, monthDay, range, shanghai, weekday } from './dates'
+import type { Block } from '@ospa/contract'
+import { addDays, hours, monthDay, planDay, range, shanghai } from './dates'
 import type { Lookup } from './done'
-import { dayAt, dragSlot, edgeSpeed, gridTime, inside, monthSlot, overlap, type Source, type Target } from './drag'
+import { dayAt, dragSlot, edgeSpeed, gridTime, inside, monthSlot, noSlotToday, overlap, sameSlot, type Source, type Target } from './drag'
 import { Icon } from './icons'
 import { hour } from './lanes'
 import { editable, titleOf } from './Schedule'
@@ -12,12 +12,14 @@ type Options = {
   root: RefObject<HTMLDivElement | null>, disabled: boolean, ready: boolean, rangeKey: string,
   date: string, dayView: boolean, mobile: boolean, first: number, last: number,
   blocks: Block[], lookup?: Lookup, now: number,
-  changeDay: (date: string) => void, onDrop: (source: Source, target: Target) => void,
+  changeDay: (date: string) => void, onDrop: (source: Source, target: Target) => void, announce: (message: string) => void,
 }
+
+type Landing = Target | 'full'
 
 type Gesture = {
   id: number, source: Source, finger: boolean, mouse: boolean, x: number, y: number,
-  grab: number, lifted: boolean, armed: boolean, target?: Target, hover?: string,
+  grab: number, lifted: boolean, armed: boolean, target?: Landing, hover?: string,
 }
 
 function columns(root: HTMLElement, key: 'day' | 'mday' | 'hday') {
@@ -37,20 +39,18 @@ function locate(g: Gesture, options: Options, pool: boolean) {
     return dragSlot(source, grab, day.date, at, first, last, finger)
   }
   const cell = dayAt(columns(root.current, 'mday'), x, y)
-  if (cell) return monthSlot(source, cell.date, blocks)
+  if (cell) {
+    const slot = monthSlot(source, cell.date, blocks, options.now)
+    return !slot && source.kind === 'pool' ? 'full' : slot
+  }
 }
 
-function same(a?: Target, b?: Target) {
-  return a === b || (a && b && a !== 'pool' && b !== 'pool' && a.start === b.start && a.end === b.end)
-}
-
-function unchanged(source: Source, slot: FreeSlot) {
-  return 'block' in source && Date.parse(source.block.start) === Date.parse(slot.start)
-    && Date.parse(source.block.end) === Date.parse(slot.end)
+function same(a?: Landing, b?: Landing) {
+  return a === b || (typeof a === 'object' && typeof b === 'object' && a.start === b.start && a.end === b.end)
 }
 
 function Label({ source, target, options, label }: {
-  source: Source, target?: Target, options: Options, label: RefObject<HTMLDivElement | null>,
+  source: Source, target?: Landing, options: Options, label: RefObject<HTMLDivElement | null>,
 }) {
   const block = 'block' in source ? source.block : undefined
   const item = source.kind === 'pool' ? source.item : block?.task && options.lookup?.[block.task.id]
@@ -58,9 +58,10 @@ function Label({ source, target, options, label }: {
   let message = '松手就取消'
   const warnings: string[] = []
   if (target === 'pool') message = block?.task || block?.goal ? '松手取消排期' : '安排不能放回清单，松手就取消'
+  else if (target === 'full') message = noSlotToday
   else if (target) {
     const date = shanghai(target.start).slice(0, 10)
-    message = weekday(date) + ' ' + range(target.start, target.end)
+    message = planDay(date, options.now) + ' ' + range(target.start, target.end)
     if (source.kind === 'resize' || source.kind === 'draw') {
       message += '，' + hours((Date.parse(target.end) - Date.parse(target.start)) / 60_000)
     }
@@ -88,7 +89,7 @@ function position(label: HTMLDivElement, g: Gesture, mobile: boolean) {
 
 export function usePointer(options: Options) {
   const notify = useContext(Notify)
-  const [view, setView] = useState<{ source: Source, target?: Target }>()
+  const [view, setView] = useState<{ source: Source, target?: Landing }>()
   const latest = useRef(options)
   const gesture = useRef<Gesture | undefined>(undefined)
   const label = useRef<HTMLDivElement>(null)
@@ -100,7 +101,7 @@ export function usePointer(options: Options) {
     if (gesture.current?.lifted && label.current) position(label.current, gesture.current, options.mobile)
   })
   useLayoutEffect(() => { update.current() }, [options.date, options.ready, options.first, options.last, options.disabled])
-  // useLoad discards responses while dragging. Let the new range arrive first.
+  // Let a new range arrive before pausing updates to it.
   useEffect(() => {
     if (gesture.current?.lifted && options.ready) window.dispatchEvent(new Event('dragstart'))
   }, [options.rangeKey, options.ready])
@@ -128,8 +129,11 @@ export function usePointer(options: Options) {
       if (unmount) return
       ignoreClickUntil = Date.now() + 400
       setView(undefined)
-      if (!drop || !g.target) notify('已取消，没有改动')
-      else if (g.target === 'pool' || !unchanged(g.source, g.target)) latest.current.onDrop(g.source, g.target)
+      if (!drop || !g.target) latest.current.announce('已取消，没有改动')
+      else if (g.target === 'full') notify(noSlotToday)
+      else if (g.target === 'pool' || !('block' in g.source) || !sameSlot(g.source.block, g.target)) {
+        latest.current.onDrop(g.source, g.target)
+      }
     }
 
     function hover(g: Gesture, root: HTMLElement, blocked: boolean) {
@@ -183,6 +187,7 @@ export function usePointer(options: Options) {
         return finish()
       }
       g.lifted = true
+      latest.current.announce('')
       window.dispatchEvent(new Event('dragstart'))
       if (!g.mouse) navigator.vibrate?.(10)
       setView({ source: g.source })
@@ -284,7 +289,7 @@ export function usePointer(options: Options) {
 
   return {
     press: (event: Press, source: Source) => begin.current(event, source),
-    source: view?.source, target: view?.target,
+    source: view?.source, target: view?.target === 'full' ? undefined : view?.target,
     label: view && <Label {...view} options={options} label={label} />,
   }
 }

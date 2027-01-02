@@ -1,7 +1,7 @@
-import { useId, useRef, type PointerEvent } from 'react'
+import { useId, useLayoutEffect, useRef, type PointerEvent } from 'react'
 import type { Block, Goal } from '@ospa/contract'
 import { useLoad } from './api'
-import { buckets, calendarDate, hours, range, shanghai, time, today, weekday } from './dates'
+import { buckets, calendarDate, hours, planDay, range, shanghai, time, today } from './dates'
 import { DoneCheck } from './done'
 import type { Source, Work } from './drag'
 import { Icon } from './icons'
@@ -37,7 +37,7 @@ function Reservation({ goal, blocks }: { goal: Goal, blocks: Block[] }) {
   const start = goal.nextBlockAt
   if (!start) return null
   const next = blocks.find(b => b.goal?.id === goal.id && b.status === 'planned' && Date.parse(b.start) === Date.parse(start))
-  return <span>已留 {weekday(shanghai(start).slice(0, 10))} {next ? range(start, next.end) : time(start)}</span>
+  return <span>已留 {planDay(shanghai(start).slice(0, 10))} {next ? range(start, next.end) : time(start)}</span>
 }
 
 function Details({ item, blocks }: { item: Work, blocks: Block[] }) {
@@ -57,15 +57,33 @@ export function Pool({ pool, blocks, mobile, expanded, expand, choice, choose, p
   const { waiting, open, taskState, goals } = pool
   const details = useId()
   const head = useRef<HTMLButtonElement>(null)
+  const tasksHead = useRef<HTMLHeadingElement>(null)
+  const goalsHead = useRef<HTMLHeadingElement>(null)
+  const checked = useRef<{ row: HTMLLIElement, list: HTMLElement, index: number, goal: boolean } | null>(null)
+  useLayoutEffect(() => {
+    if (!checked.current) return
+    const { row, list, index, goal } = checked.current
+    if (row.isConnected) return
+    checked.current = null
+    if (document.activeElement !== document.body) return
+    const rows = list.isConnected ? list.children : []
+    const box = (i: number) => rows[i]?.querySelector<HTMLInputElement>('input[type=checkbox]:enabled')
+    const target = box(index) ?? box(index - 1) ?? (goal ? goalsHead : tasksHead).current
+    target?.focus()
+  }, [waiting, open])
   const show = !mobile || expanded && !source
   const cancel = source?.kind === 'move' && (source.block.task || source.block.goal)
   function rows(items: Work[] | undefined, goal: boolean) {
     if (!items) return null
     if (!items.length) return <p className="meta">{goal ? '目标都完成了。' : '任务都排好了。'}</p>
-    return <ul>{items.map(item => {
+    return <ul>{items.map((item, index) => {
       const selected = item.id === choice?.item.id
       const option: Choice = selected ? choice : { kind: 'pool', item, length: goal ? 60 : 30 }
-      return <li key={item.id} className={source?.kind === 'pool' && source.item.id === item.id ? 'plan-lifted' : ''}>
+      return <li key={item.id} className={source?.kind === 'pool' && source.item.id === item.id ? 'plan-lifted' : ''}
+        onChangeCapture={({ currentTarget: row }) => {
+          const list = row.parentElement
+          checked.current = list && row.contains(document.activeElement) ? { row, list, index, goal } : null
+        }}>
         <DoneCheck target={item} />
         <button type="button" className="plan-pick" aria-pressed={selected} aria-label={'排期 ' + item.title} aria-describedby={details + item.id}
           data-plan-drag onPointerDown={e => press(e, option)}
@@ -94,10 +112,10 @@ export function Pool({ pool, blocks, mobile, expanded, expand, choice, choose, p
     </div> : <h2>还没排时间</h2>}
     <div className="plan-list" data-collapsed={mobile && !expanded} aria-hidden={!show}>
       <p className="meta">{mobile ? '按住一件再拖进日历' : '拖进日历'}，或者先点一件，再点空档。</p>
-      <h3>任务 <span className="meta">{waiting?.length}</span></h3>
+      <h3 ref={tasksHead} tabIndex={-1}>任务 <span className="meta">{waiting?.length}</span></h3>
       <Load state={taskState} what="待排任务" />
       {rows(waiting, false)}
-      <h3>目标 <span className="meta">{open?.length}</span></h3>
+      <h3 ref={goalsHead} tabIndex={-1}>目标 <span className="meta">{open?.length}</span></h3>
       <p className="meta">给目标留一段时间，不改截止日期。</p>
       <Load state={goals} what="目标" />
       {rows(open, true)}

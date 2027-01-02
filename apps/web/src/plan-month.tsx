@@ -1,7 +1,9 @@
+import { useContext } from 'react'
 import type { Block } from '@ospa/contract'
 import { monthDay, range, shanghai, weekday } from './dates'
-import { firstSlot, freeSlots } from './drag'
+import { firstSlot, freeSlots, noSlotToday } from './drag'
 import { Entry, Gaps, type Day, type Plan } from './plan-entry'
+import { Notify } from './ui'
 
 export function ordered(day: Day): Block[] {
   return [...day.allDay, ...day.events.map(e => e.block)]
@@ -9,6 +11,7 @@ export function ordered(day: Day): Block[] {
 
 export function Month({ days, plan }: { days: Day[], plan: Plan }) {
   const { mobile, today, date, preview, select, ready } = plan
+  const notify = useContext(Notify)
   const offset = (new Date(days[0]!.date).getUTCDay() + 6) % 7
   const count = Math.ceil((offset + days.length) / 7) * 7
   const active = days.find(day => day.date === date)!
@@ -26,9 +29,11 @@ export function Month({ days, plan }: { days: Day[], plan: Plan }) {
           onClick={e => {
             if (e.button !== 0 || e.target !== e.currentTarget || !ready) return
             if (mobile || plan.readOnly) select(dayDate)
-            else {
-              const slot = plan.chosen ? freeSlots(dayDate, day.active, plan.chosen, plan.now)[0] : firstSlot(dayDate, day.active, 30)
-              if (slot) plan.place?.(slot)
+            else if (plan.place) {
+              const slot = plan.chosen && dayDate !== today ? freeSlots(dayDate, day.active, plan.chosen, plan.now)[0]
+                : firstSlot(dayDate, day.active, plan.chosen ?? 30, plan.now)
+              if (slot) plan.place(slot)
+              else if (dayDate === today) notify(noSlotToday)
             }
           }}>
           <button type="button" className="plan-number" onClick={() => select(dayDate)}

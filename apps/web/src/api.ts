@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, endpoints, type Endpoints } from '@ospa/contract'
 
 type Route = keyof Endpoints
@@ -65,7 +65,10 @@ export async function request<R extends Route>(route: R, options: Options<R>, si
     for (const [name, value] of Object.entries(values)) if (value !== undefined) query.set(name, String(value))
   }
   const headers: Record<string, string> = {}
-  if ('headers' in api) headers['Idempotency-Key'] = key ?? crypto.randomUUID()
+  // The server keeps the answer under this key. A POST without it in the contract returns a secret and must not send one.
+  if ('headers' in api || (key && (method === 'PATCH' || method === 'DELETE'))) {
+    headers['Idempotency-Key'] = key ?? crypto.randomUUID()
+  }
   let body: string | undefined
   if ('body' in api) {
     body = JSON.stringify(validate(api.body, 'body' in options ? options.body : undefined))
@@ -117,38 +120,57 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll =
   const key = JSON.stringify([route, options ?? {}])
   const [state, setState] = useState<{ key: string, data?: Result<R>, error?: string }>({ key })
   const [tick, setTick] = useState(0)
+  const dragging = useRef(false)
   const retry = () => setTick(n => n + 1)
 
+  // A drag can cross into a new week. Let that range load before pausing its updates.
+  useEffect(() => { dragging.current = false }, [key])
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
     const [, args] = JSON.parse(key)
-    let dragging = false
+    // A refresh replaces this effect and its deferred answer, but keeps the drag.
+    let pending: (() => void) | undefined
     let loading = true
+    let stale = false
     request(route, args, signal).then(data => {
-      if (signal.aborted || dragging) return
-      // A refreshed list can remove the row that owns an open editor.
-      const dialog = poll && document.querySelector('dialog[open]')
-      const apply = () => setState({ key, data })
-      if (dialog) dialog.addEventListener('close', apply, { once: true, signal })
-      else apply()
+      function apply(closed?: Event) {
+        if (signal.aborted || stale) return
+        if (dragging.current) {
+          pending = apply
+          return
+        }
+        // A refreshed list can remove the row that owns an open editor.
+        const dialog = !closed && poll && state.key === key && state.data !== undefined && document.querySelector('dialog[open]')
+        if (dialog) dialog.addEventListener('close', apply, { once: true, signal })
+        else setState({ key, data })
+      }
+      apply()
     }).catch(error => {
-      if (!signal.aborted) {
+      if (!signal.aborted && !stale) {
         const restricted = error instanceof RequestError && ['forbidden', 'not_found'].includes(error.detail.code)
         setState(old => ({ key, data: old.key === key && !restricted ? old.data : undefined, error: message(error) }))
       }
     }).finally(() => { loading = false })
     function visible() {
-      if (document.visibilityState !== 'visible' || (poll && (loading || dragging || writes))) return
+      if (document.visibilityState !== 'visible' || (poll && (loading || dragging.current || writes))) return
       retry()
     }
+    function finishDrag() {
+      dragging.current = false
+      pending?.()
+      pending = undefined
+    }
     if (poll) {
-      window.addEventListener('dragstart', () => { dragging = true }, { signal })
-      window.addEventListener('dragend', () => { dragging = false }, { signal })
-      window.addEventListener('drop', () => { dragging = false }, { signal })
+      window.addEventListener('dragstart', () => { dragging.current = true }, { signal })
+      window.addEventListener('dragend', finishDrag, { signal })
+      window.addEventListener('drop', finishDrag, { signal })
     }
     const timer = poll ? setInterval(visible, 60_000) : undefined
-    window.addEventListener('data-changed', retry, { signal })
+    window.addEventListener('data-changed', () => {
+      stale = true
+      retry()
+    }, { signal })
     document.addEventListener('visibilitychange', visible, { signal })
     return () => {
       controller.abort()

@@ -33,14 +33,30 @@ it('列有边界，手机和电脑按各自的高度计算上海时间', () => {
   expect(makeSlot(instant('23:30'), 30)).toEqual(slot('23:30', '00:00'))
 })
 
-it('保留抓取点，跨午夜时能从次日移动，越出显示范围时整段留在列内', () => {
+it('保留抓取点，跨午夜时能从次日移动，不强行收进一列', () => {
   const source = { kind: 'move', block: { ...block, ...slot('23:30', '00:30') } } as const
   const grab = instant('00:10', next)
   const move = (day: string, time: string) => dragSlot(source, grab, day, instant(time, day), 0, 24, false)
   expect(move(next, '10:27')).toEqual(slot('09:45', '10:45', next))
-  expect(move(date, '23:55')).toEqual(slot('23:00', '00:00'))
+  expect(move(date, '23:55')).toEqual(slot('23:15', '00:15'))
   expect(move(next, '00:11')).toEqual(slot('23:30', '00:30'))
-  expect(monthSlot(source, next, [])).toEqual(slot('23:30', '00:30', next))
+  expect(monthSlot(source, next, [], grab)).toEqual(slot('23:30', '00:30', next))
+})
+
+it.each([[date, '22:30', '22:45'], [next, '01:00', '01:15']])('跨夜安排从 %s 移动一刻钟仍是四小时', (day, grab, at) => {
+  const source = { kind: 'move', block: { ...block, ...slot('22:00', '02:00') } } as const
+  expect(dragSlot(source, instant(grab, day), day, instant(at, day), 0, 24, false)).toEqual(slot('22:15', '02:15'))
+})
+
+it('恰好在午夜结束仍算当天安排，不能拖过午夜', () => {
+  const source = { kind: 'move', block: { ...block, ...slot('22:00', '00:00') } } as const
+  expect(dragSlot(source, instant('22:10'), date, instant('22:25'), 0, 24, false)).toEqual(slot('22:00', '00:00'))
+})
+
+it('日视图换天后工作时间比原安排短，单日安排仍留在目标日内', () => {
+  const source = { kind: 'move', block: { ...block, ...slot('01:00', '23:00') } } as const
+  expect(dragSlot(source, instant('12:00'), next, instant('16:00', next), 9, 19, false))
+    .toEqual(slot('02:00', '00:00', next))
 })
 
 it('不足半格保留非整刻时间，移动后对齐且保留原时长', () => {
@@ -81,13 +97,29 @@ it('空档合并乱序、嵌套和跨日安排，计入忙碌、已完成和全�
     { ...block, ...slot('16:00', '17:00'), status: 'cancelled' }, { ...block, ...slot('18:45', '00:15') },
   ]
   expect(freeSlots(date, events, 30)).toEqual([slot('09:00', '09:30'), slot('13:10', '13:40')])
-  expect(firstSlot(date, events, 60)).toEqual(slot('13:10', '14:10'))
+  expect(firstSlot(date, events, 60, instant('08:00'))).toEqual(slot('13:10', '14:10'))
   expect(freeSlots(date, events, 30, instant('09:16'))).toEqual([slot('13:10', '13:40')])
   expect(freeSlots(date, events, 90, instant('13:32'))).toEqual([slot('13:45', '15:15')])
   expect(freeSlots(date, events, 30, instant('00:00', next))).toEqual([])
   const all = [{ ...block, ...slot('00:00', '00:00'), allDay: true }]
   expect(freeSlots(date, all, 30)).toEqual([])
-  expect(firstSlot(date, all, 60)).toEqual(slot('09:00', '10:00'))
+  expect(firstSlot(date, all, 60, instant('00:00', next))).toEqual(slot('09:00', '10:00'))
+})
+
+it('今天只选现在之后的空档，其他日期沿用原来的起点', () => {
+  const afternoon = instant('15:07')
+  const events = [{ ...block, ...slot('15:30', '16:00') }]
+  expect(firstSlot(date, events, 30, afternoon)).toEqual(slot('16:00', '16:30'))
+  expect(firstSlot(date, events, 30, instant('15:07', next))).toEqual(slot('09:00', '09:30'))
+  expect(firstSlot(next, [], 30, afternoon)).toEqual(slot('09:00', '09:30', next))
+})
+
+it('今天排满时退到下一刻钟，整段放不下就不再提供时间', () => {
+  const full = [{ ...block, ...slot('09:00', '19:00') }]
+  expect(firstSlot(date, full, 60, instant('15:07'))).toEqual(slot('15:15', '16:15'))
+  expect(firstSlot(date, full, 30, instant('15:15'))).toEqual(slot('15:30', '16:00'))
+  expect(firstSlot(date, [], 30, instant('23:20'))).toEqual(slot('23:30', '00:00'))
+  expect(firstSlot(date, [], 30, instant('23:31'))).toBeUndefined()
 })
 
 it('重叠不计自己、全天、已取消或首尾相接的安排', () => {

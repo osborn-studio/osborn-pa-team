@@ -4,6 +4,7 @@ import { buckets, quadrants, shanghai } from './dates'
 export type Comparison = {
   current: NonNullable<ApiError['error']['current']>
   mine: Record<string, unknown>
+  mineLabel?: string
   labels: Map<string, string>
   deleting: boolean
   cancel: () => void
@@ -65,7 +66,7 @@ function display(key: string, value: unknown, labels: Map<string, string>): stri
   return Object.hasOwn(values, String(value)) ? values[String(value)]! : String(value)
 }
 
-export function Conflict({ current, mine, labels, deleting, reload, overwrite, cancel }: Comparison) {
+export function Conflict({ current, mine, mineLabel = '之后', labels, deleting, reload, overwrite, cancel }: Comparison) {
   if (!current.canEdit) return <>
     <p>你已没有权限修改这条记录。</p>
     <button type="button" className="btn" onClick={reload}>保留最新的</button>
@@ -79,7 +80,7 @@ export function Conflict({ current, mine, labels, deleting, reload, overwrite, c
     {changed ? <>
       <p>这条记录已有更新。{deleting ? '删除后不会保留最新版本，也不能撤回。' : '未选中的版本不会保留。'}</p>
       <table className="chg" aria-label="版本差异">
-        <thead><tr><th scope="col">字段</th><th scope="col">现在</th><th scope="col">之后</th></tr></thead>
+        <thead><tr><th scope="col">字段</th><th scope="col">现在</th><th scope="col">{mineLabel}</th></tr></thead>
         <tbody>{fields.map(key => <tr key={key}>
           <th scope="row">{names[key]}</th>
           <td>{display(key, latest(key), labels)}</td>

@@ -1,14 +1,21 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import type { Block, BlockWrite, FreeSlot } from '@ospa/contract'
-import { refresh, request, RequestError } from './api'
-import { hours, range, shanghai, weekday } from './dates'
-import { useStatus } from './done'
-import { makeSlot, overlap, type Source, type Target, type Work } from './drag'
-import { editable } from './Schedule'
-import { Notify, useWrite } from './ui'
+import type { Block, BlockStatus, BlockWrite, FreeSlot } from '@ospa/contract'
+import { message, refresh, removeBlock, request, RequestError } from './api'
+import { Conflict } from './Conflict'
+import { hours, planDay, range, shanghai, weekday } from './dates'
+import { makeSlot, overlap, sameSlot, type Source, type Target, type Work } from './drag'
+import { editable, link } from './Schedule'
+import { Dialog, Notify, Status } from './ui'
 
 type Visible = Extract<Block, { busyOnly: false }>
-type Attempt = { rangeKey: string, source: Source, target: Target, preview: Visible, saved?: boolean }
+type Attempt = {
+  rangeKey: string, key: string, source: Source, target: Target, preview: Visible, before?: FreeSlot | BlockStatus
+}
+type Save = { attempt: Attempt } & (
+  | { state: 'saving' | 'saved' }
+  | { state: 'conflict', current: Block }
+  | { state: 'failed', reason: string, missing: boolean }
+)
 
 function preview(item: Work, slot: FreeSlot): Visible {
   const { id, ref, title, visibility } = item
@@ -24,37 +31,45 @@ function preview(item: Work, slot: FreeSlot): Visible {
 }
 
 const minutes = ({ start, end }: FreeSlot) => (Date.parse(end) - Date.parse(start)) / 60_000
+const cancelledElsewhere = '这段安排已在别处取消'
+
+function changes(target: Target) {
+  return target === 'pool' ? { status: 'cancelled' as const } : target
+}
 
 function notice(source: Source, slot: FreeSlot, overlaps: Block[]) {
   const time = range(slot.start, slot.end)
-  const when = weekday(shanghai(slot.start).slice(0, 10)) + ' ' + time
+  const date = shanghai(slot.start).slice(0, 10)
+  const day = planDay(date)
+  const when = source.kind === 'resize' && day === weekday(date) ? time : day + ' ' + time
   const text = source.kind === 'pool'
     ? 'bucket' in source.item ? '已给「' + source.item.title + '」留出 ' + when + '，截止日期不变' : '已排到 ' + when
-    : source.kind === 'resize' ? '已改成 ' + hours(minutes(slot)) + '，' + time : '已改到 ' + when
+    : source.kind === 'resize' ? '已改成 ' + hours(minutes(slot)) + '，' + when : '已改到 ' + when
   return [text, overlap(slot, overlaps)].filter(Boolean).join('，')
 }
 
-export function usePlacement(blocks: Block[], onPlaced: (block: Block) => void, disabled = false, rangeKey = '') {
+export function usePlacement(blocks: Block[], onPlaced: (block: Block) => void, disabled = false, rangeKey = '',
+  inRange?: (slot: FreeSlot) => boolean) {
   const notify = useContext(Notify)
-  const [attempt, setAttempt] = useState<Attempt>()
+  const [save, setSave] = useState<Save>()
+  const attempt = save?.attempt
   const [undoing, setUndoing] = useState(false)
   const writing = useRef(false)
-  const write = useWrite(() => setAttempt(old => old?.saved ? old : undefined))
-  const status = useStatus(() => setAttempt(old => old && { ...old, saved: true }))
-  const saving = write.busy || status.busy
+  const saving = save?.state === 'saving'
 
   // 保存前发出的读取可能仍然返回旧版，等列表更新后再移除预览。
   const found = attempt && blocks.find(block => block.id === attempt.preview.id)
-  const refreshed = attempt?.saved && (attempt.rangeKey !== rangeKey || found?.busyOnly || (attempt.target === 'pool'
-    ? !found || found.status === 'cancelled' || found.version > attempt.preview.version
-    : found && found.version >= attempt.preview.version))
-  const pending = !refreshed && !found?.busyOnly && (attempt?.saved || saving) ? attempt?.preview : undefined
+  const refreshed = save?.state === 'saved' && attempt && (
+    attempt.rangeKey !== rangeKey || inRange?.(attempt.preview) === false || found?.busyOnly
+    || (attempt.target === 'pool' && !found) || (found && found.version >= attempt.preview.version)
+  )
+  const pending = !refreshed && !found?.busyOnly && (save?.state === 'saved' || saving) ? attempt?.preview : undefined
   const busy = saving || undoing || !!pending
   useEffect(() => {
-    if (refreshed) setAttempt(undefined)
+    if (refreshed) setSave(undefined)
   }, [refreshed])
 
-  function undo({ id, version }: BlockWrite, before?: FreeSlot) {
+  function undo({ id, version }: BlockWrite, before?: FreeSlot | BlockStatus) {
     const params = { id }
     const key = crypto.randomUUID()
     return async () => {
@@ -62,10 +77,10 @@ export function usePlacement(blocks: Block[], onPlaced: (block: Block) => void, 
       setUndoing(true)
       try {
         if (before) {
-          const slot = makeSlot(Date.parse(before.start), minutes(before))
-          await request('PATCH /api/blocks/:id', { params, body: { ...slot, version } }, undefined, key)
+          const change = typeof before === 'string' ? { status: before } : makeSlot(Date.parse(before.start), minutes(before))
+          await request('PATCH /api/blocks/:id', { params, body: { ...change, version } }, undefined, key)
         } else {
-          await request('DELETE /api/blocks/:id', { params, query: { version } }, undefined, key)
+          await removeBlock(id, version, key)
         }
       } catch (error) {
         if (!(error instanceof RequestError) || error.detail.code !== 'conflict') throw error
@@ -74,51 +89,95 @@ export function usePlacement(blocks: Block[], onPlaced: (block: Block) => void, 
       } finally {
         setUndoing(false)
       }
-      setAttempt(old => old?.preview.id === id ? undefined : old)
+      setSave(old => old?.attempt.preview.id === id ? undefined : old)
       refresh()
     }
   }
 
-  async function place(source: Source, target: Target) {
-    if (disabled || busy || writing.current || source.kind === 'draw') return
-    const block = source.kind === 'pool' ? undefined : source.block
-    if (block && !editable(block)) return
-    writing.current = true
-    try {
-      if (target === 'pool') {
-        if (source.kind !== 'move' || !block) return
-        if (!block.task && !block.goal) return notify('这是安排，没有对应的任务，不能放回清单')
-        setAttempt({ rangeKey, source, target, preview: { ...block, status: 'cancelled' } })
-        return await status.abandon(block)
-      }
+  function reload(cancelled: boolean) {
+    setSave(undefined)
+    refresh()
+    notify(cancelled ? cancelledElsewhere : '已采用最新内容')
+  }
 
-      function after(result: BlockWrite, before?: FreeSlot) {
-        const { overlaps, ...block } = result
-        setAttempt({ rangeKey, source, target, preview: block, saved: true })
-        notify(notice(source, block, overlaps), undo(result, before))
+  function place(source: Source, target: Target) {
+    if (disabled || busy || writing.current || source.kind === 'draw') return
+    const next = { rangeKey, source, target, key: crypto.randomUUID() }
+    if (source.kind === 'pool') {
+      if (target !== 'pool') return submit({ ...next, preview: preview(source.item, target) })
+      return
+    }
+    const { block } = source
+    if (!editable(block)) return
+    if (block.status === 'cancelled') return reload(true)
+    if (target === 'pool') {
+      if (source.kind !== 'move') return
+      if (!block.task && !block.goal) return notify('这是安排，没有对应的任务，不能放回清单')
+    } else if (sameSlot(target, block)) return
+    return submit({ ...next, preview: { ...block, ...changes(target) }, before: target === 'pool' ? block.status : block })
+  }
+
+  async function submit(next: Attempt) {
+    if (disabled || busy || writing.current) return
+    const { source, target, key, preview } = next
+    writing.current = true
+    setSave({ state: 'saving', attempt: next })
+    try {
+      const result = source.kind === 'pool' && target !== 'pool'
+        ? await request('POST /api/blocks', { body: { ...target, ...link(source.item) } }, undefined, key)
+        : await request('PATCH /api/blocks/:id', {
+          params: { id: preview.id }, body: { ...changes(target), version: preview.version },
+        }, undefined, key)
+      const { overlaps, ...block } = result
+      if (target !== 'pool' && block.status === 'cancelled') return reload(true)
+      setSave({ state: 'saved', attempt: { ...next, preview: block } })
+      const revert = undo(result, next.before)
+      if (target === 'pool') {
+        notify('已取消排期，' + (block.task ? '任务' : '目标') + '还在', revert)
+      } else {
+        notify(notice(source, block, overlaps), revert)
         onPlaced(block)
       }
-
-      if (source.kind === 'pool') {
-        const { item } = source
-        const link = 'bucket' in item ? { goalId: item.id } : { taskId: item.id }
-        setAttempt({ rangeKey, source, target, preview: preview(item, target) })
-        await write.save('POST /api/blocks', { body: { ...target, ...link } }, undefined, result => after(result))
-      } else if (block) {
-        if (Date.parse(target.start) === Date.parse(block.start) && Date.parse(target.end) === Date.parse(block.end)) return
-        setAttempt({ rangeKey, source, target, preview: { ...block, ...target } })
-        await write.save('PATCH /api/blocks/:id', {
-          params: { id: block.id }, body: { ...target, version: block.version },
-        }, undefined, (result, replaced) => after(result, replaced && 'start' in replaced ? replaced : block))
+      refresh()
+    } catch (error) {
+      const detail = error instanceof RequestError ? error.detail : undefined
+      const current = detail?.code === 'conflict' && detail.current
+      if (current && 'busyOnly' in current && source.kind !== 'pool') {
+        setSave({ state: 'conflict', attempt: next, current })
+      } else {
+        const missing = detail?.code === 'not_found'
+        setSave({ state: 'failed', attempt: next, missing, reason: missing ? '这条记录已不存在。' : message(error) })
       }
     } finally {
       writing.current = false
     }
   }
 
-  const feedback = attempt && !attempt.saved && <div className="plan-save actions">
-    {attempt.target === 'pool' ? status.feedback : write.feedback}
-    {!busy && <button type="button" className="btn" disabled={disabled} onClick={() => place(attempt.source, attempt.target)}>重试</button>}
-  </div>
+  let feedback
+  if (save?.state === 'failed') {
+    feedback = <div className="plan-save actions">
+      <div role="alert"><Status kind="bad">{save.reason}</Status></div>
+      {!save.missing && <button type="button" className="btn" disabled={disabled || busy} onClick={() => submit(save.attempt)}>重试</button>}
+      <button type="button" className="btn" onClick={() => setSave(undefined)}>关闭</button>
+    </div>
+  } else if (save?.state === 'conflict') {
+    const { current, attempt } = save
+    const { target } = attempt
+    const cancelled = current.status === 'cancelled'
+    const cancel = () => cancelled ? reload(true) : setSave(undefined)
+    const overwrite = () => {
+      if (cancelled || !editable(current)) return reload(cancelled)
+      // 上一次写入成功但答复丢失时，最新时间就是落点，保留移动前的时间供撤回。
+      const before = target === 'pool' ? current.status : sameSlot(current, target) ? attempt.before : current
+      void submit({ ...attempt, before, key: crypto.randomUUID(), preview: { ...current, ...changes(target) } })
+    }
+    const mine = target === 'pool' ? changes(target) : { ...target, status: attempt.preview.status }
+    feedback = <Dialog title="保存冲突" onClose={cancel}>
+      {cancelled ? <p>{cancelledElsewhere}</p> : current.canEdit && target !== 'pool' &&
+        current.status !== attempt.preview.status && <p>「保留我的」只改时间，不改状态。</p>}
+      <Conflict current={current} mine={mine} mineLabel="我的版本" labels={new Map()} deleting={false}
+        reload={() => reload(cancelled)} overwrite={overwrite} cancel={cancel} />
+    </Dialog>
+  }
   return { place, busy, feedback, pending }
 }

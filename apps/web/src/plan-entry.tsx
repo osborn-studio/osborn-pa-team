@@ -1,6 +1,6 @@
 import type { CSSProperties, PointerEvent } from 'react'
 import type { Block, FreeSlot } from '@ospa/contract'
-import { monthDay, range, time, weekday } from './dates'
+import { monthDay, planDay, range, time } from './dates'
 import { DoneCheck, isDone, type Lookup } from './done'
 import { freeSlots, type Source } from './drag'
 import { Icon } from './icons'
@@ -45,7 +45,7 @@ export function Entry({ block, plan, date, mode, style, resize, hidden }: {
     <button type="button" data-block={block.id} aria-label={label} title={label}
       aria-current={state === '进行中' ? 'time' : undefined} aria-busy={saving}
       data-plan-drag={drag || undefined} data-movable={canMove || undefined}
-      onPointerDown={drag ? e => plan.press(e, { kind: 'move', block }) : undefined}
+      onPointerDown={drag ? e => plan.press(e, { kind: 'move', block, grabbedDay: date }) : undefined}
       onClick={() => { if (!saving) plan.open(block) }}>
       <b data-lines={height >= 90 ? 3 : height >= 50 ? 2 : undefined}>
         {external ? <Icon name="lock" /> : goal && <Icon name="goal" />}
@@ -73,7 +73,7 @@ export function Gaps({ plan, day, first, pixels, one }: {
   const slots = freeSlots(day.date, day.active, chosen, now)
   return (one ? slots.slice(0, 1) : slots).map(slot =>
     <button className="plan-gap" key={slot.start} type="button" onClick={() => place(slot)}
-      aria-label={'排到' + weekday(day.date) + ' ' + range(slot.start, slot.end)}
+      aria-label={'排到' + planDay(day.date, now) + ' ' + range(slot.start, slot.end)}
       style={pixels && first !== undefined ? {
         top: ((Date.parse(slot.start) - day.midnight) / hour - first) * pixels, height: chosen / 60 * pixels,
       } : undefined}>

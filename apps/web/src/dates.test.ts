@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { dayName, duration, hours, range } from './dates'
+import { dayName, duration, hours, planDay, range } from './dates'
 import { dayLimit, weekLimit } from './limits'
 
 afterEach(() => { vi.useRealTimers() })
@@ -21,6 +21,13 @@ it('按上海日期区分昨天、今天和明天，其余日期带星期', () =
   expect(['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'].map(dayName))
     .toEqual(['昨天', '今天', '明天', '1 月 7 日，周四'])
   expect(dayName('2026-12-20')).toBe('2026-12-20，周日')
+})
+
+it('排期提示以上海周一为界，本周只说星期，其他周带日期', () => {
+  const now = Date.parse('2027-01-03T16:00:00Z')
+  expect(planDay('2027-01-03', now)).toBe('1 月 3 日，周日')
+  expect(planDay('2027-01-10', now)).toBe('周日')
+  expect(planDay('2027-01-13', now)).toBe('1 月 13 日，周三')
 })
 
 it('每天和每周的上限以分钟计算', () => {

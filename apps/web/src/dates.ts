@@ -25,6 +25,10 @@ export function monthDay(date: string) {
   return Number(date.slice(5, 7)) + ' 月 ' + Number(date.slice(8, 10)) + ' 日'
 }
 
+export function planDay(date: string, now = Date.now()) {
+  return (monday(date) === monday(shanghai(now).slice(0, 10)) ? '' : monthDay(date) + '，') + weekday(date)
+}
+
 function relativeDay(date: string, now: string) {
   if (date === now) return '今天'
   if (date === addDays(now, -1)) return '昨天'

@@ -3,9 +3,9 @@ import { flushSync } from 'react-dom'
 import { Uuid, type Block, type FreeSlot } from '@ospa/contract'
 import { message, request, useLoad } from './api'
 import { Create } from './Create'
-import { addDays, hours, monday, monthDay, range, shanghai, today, weekday } from './dates'
+import { addDays, hours, monday, monthDay, planDay, range, shanghai, today, weekday } from './dates'
 import { useLinked } from './done'
-import { firstSlot, type Source, type Target, type Work } from './drag'
+import { firstSlot, midnight, noSlotToday, type Source, type Target, type Work } from './drag'
 import { Icon } from './icons'
 import { dayLayout, hour } from './lanes'
 import type { Day, Plan } from './plan-entry'
@@ -134,6 +134,7 @@ export function Calendar({ user }: { user?: string }) {
 
 function Page({ now, pool, user }: { now: number, pool?: ReturnType<typeof usePool>, user?: string }) {
   const root = useRef<HTMLDivElement>(null)
+  const notify = useContext(Notify)
   const me = useMe()
   const mobile = useMobile()
   const readOnly = !!user
@@ -162,14 +163,15 @@ function Page({ now, pool, user }: { now: number, pool?: ReturnType<typeof usePo
   const ready = !!state.data && !state.error
   const loaded = state.data?.items ?? []
   const quickDate = quick && shanghai(quick.start).slice(0, 10)
-  const inRange = !!quickDate && quickDate >= from && quickDate <= to
+  const inRange = (slot: FreeSlot) => Date.parse(slot.end) > midnight(from) && Date.parse(slot.start) < midnight(to) + 24 * hour
   const save = usePlacement(loaded, block => {
     setChoice(undefined)
     expand(false)
     setFocus(block.id)
-    if (mobile && month && shanghai(block.start).startsWith(date.slice(0, 7))) setDate(shanghai(block.start).slice(0, 10))
-    announce('已排好「' + titleOf(block) + '」，' + range(block.start, block.end))
-  }, !ready || quickBusy, from + to)
+    const day = shanghai(block.start).slice(0, 10)
+    if (mobile && month && day.startsWith(date.slice(0, 7))) setDate(day)
+    announce('已排好「' + titleOf(block) + '」，' + planDay(day, now) + ' ' + range(block.start, block.end))
+  }, !ready || quickBusy, from + to, inRange)
   const busy = save.busy || quickBusy
   const overlay = save.pending
   const blocks = !ready ? [] : (overlay ? [...loaded.filter(b => b.id !== overlay.id), overlay] : loaded)
@@ -221,13 +223,12 @@ function Page({ now, pool, user }: { now: number, pool?: ReturnType<typeof usePo
   }
   const pointer = usePointer({
     root, disabled: readOnly || busy || !!edit || !!create, ready, rangeKey: from + to, date,
-    dayView: view === '日', mobile, first, last, blocks, lookup, now, changeDay: setDate, onDrop: drop,
+    dayView: view === '日', mobile, first, last, blocks, lookup, now, changeDay: setDate, onDrop: drop, announce,
   })
   const { pending, clearLink } = useBlockLink(!user, day => {
     setDate(day)
     setView('日')
   })
-  // A modal defers poll results, including the first response for the selected week.
   const settled = pool?.settled && !!(state.data || state.error)
   useEffect(() => {
     if (pointer.source) return clearLink?.()
@@ -263,7 +264,11 @@ function Page({ now, pool, user }: { now: number, pool?: ReturnType<typeof usePo
       {pool && <Pool pool={pool} blocks={[...blocks, ...pool.todayBlocks]} mobile={mobile} expanded={expanded}
         expand={expand} choice={choice} choose={choose} press={pointer.press} source={pointer.source}
         over={pointer.target === 'pool'} busy={busy || !ready}
-        other={({ item, length }) => setEdit({ item, slot: firstSlot(date, blocks, length) })} />}
+        other={({ item, length }) => {
+          const slot = firstSlot(date, blocks, length, now)
+          if (slot) setEdit({ item, slot })
+          else notify(noSlotToday)
+        }} />}
       <div className="plan-frame">
         {view === '日' && <DayStrip plan={plan} />}
         <Load state={state} what="日历安排" />
@@ -277,7 +282,7 @@ function Page({ now, pool, user }: { now: number, pool?: ReturnType<typeof usePo
     {pool && <Footer blocks={blocks} full={full} toggle={!month && ready ? () => setFull(!full) : undefined} />}
     {pointer.label}
     {quick && <Quick slot={quick} blocks={blocks} mobile={mobile} onBusy={setQuickBusy}
-      disabled={!ready || !inRange || save.busy} dated={!days.some(day => day.date === quickDate)}
+      disabled={!ready || !inRange(quick) || save.busy} dated={!days.some(day => day.date === quickDate)}
       close={() => setQuick(undefined)}
       more={(type, title, slot) => { setQuick(undefined); setCreate({ type, title, slot }) }} />}
     {create && <Create {...create} close={() => setCreate(undefined)} />}

@@ -24,6 +24,7 @@ const task: Task = {
 const onDrop = vi.fn()
 const onTap = vi.fn()
 const notify = vi.fn()
+const announce = vi.fn()
 const start = vi.fn()
 const end = vi.fn()
 const mouse = { pointerType: 'mouse', pointerId: 1, button: 0, buttons: 1, clientX: 200, clientY: 180 }
@@ -37,7 +38,7 @@ function Plan({ source, ready = true, rangeKey = date, dayView = true }: {
   const [day, changeDay] = useState(date)
   const { press, label } = usePointer({
     root, ready, rangeKey, disabled: false, mobile: true, date: day, dayView, first: 9, last: 19,
-    blocks: [block], now: Date.parse(stamp('13:00')), changeDay, onDrop,
+    blocks: [block], now: Date.parse(stamp('13:00')), changeDay, onDrop, announce,
   })
   return <div ref={root}>
     <div data-pool="" />
@@ -146,7 +147,8 @@ it.each(['escape', 'cancel', 'blur', 'outside', 'second', 'touchstart', 'unmount
   fireEvent.pointerUp(window, { ...finger, clientY: 240 })
   expect(onDrop).not.toHaveBeenCalled()
   expect(end).toHaveBeenCalledOnce()
-  if (how !== 'unmount') expect(notify).toHaveBeenCalledWith('已取消，没有改动')
+  if (how !== 'unmount') expect(announce).toHaveBeenCalledWith('已取消，没有改动')
+  expect(notify).not.toHaveBeenCalled()
 })
 
 it('停留在日期上切日，手指留在边缘能连续换日，刷新后仍用原版本', () => {
@@ -196,7 +198,8 @@ it('只有日历读好后才允许放下', () => {
   rerender(page(undefined, false, 'other'))
   fireEvent.pointerUp(window, { ...mouse, clientY: 250 })
   expect(onDrop).not.toHaveBeenCalled()
-  expect(notify).toHaveBeenCalledWith('已取消，没有改动')
+  expect(announce).toHaveBeenCalledWith('已取消，没有改动')
+  expect(notify).not.toHaveBeenCalled()
 })
 
 it('视图滚动时重新计算落点，手不动也能看到新时间', () => {
