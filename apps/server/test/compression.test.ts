@@ -36,6 +36,56 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
+const mobile = { 'user-agent': 'Mozilla/5.0 (iPhone) Lark/7.7' }
+const meta = '{"page-meta":{"showBottomNavBar":"false"},"view-meta":{"showBottomNavBar":"false"}}'
+
+it.each([
+  ['iPhone', '/'],
+  ['iPad', '/?org=a%20b&block=123&org=c%2Bd'],
+  ['Android', '/?cli=ABCD-EFGH&login=cancelled&x=lk_meta'],
+])('redirects the %s Lark page just once, preserving the query', async (device, url) => {
+  const headers = { 'user-agent': 'Mozilla/5.0 (' + device + ') Lark/7.7', 'accept-encoding': 'br' }
+  const first = await site.inject({ url, headers })
+  expect(first.statusCode).toBe(302)
+  expect(first.headers['cache-control']).toBe('no-store')
+  expect(first.headers.vary).toMatch(/user-agent/i)
+  expect(first.headers.location).toBe(url + (url.includes('?') ? '&' : '?') + 'lk_meta=' + encodeURIComponent(meta))
+  const page = await site.inject({ url: first.headers.location!, headers })
+  expect(page.statusCode).toBe(200)
+  expect(page.headers.location).toBeUndefined()
+  expect(page.headers.vary).toMatch(/user-agent/i)
+  expect(page.headers.vary).toMatch(/accept-encoding/i)
+  expect(brotliDecompressSync(page.rawPayload).toString()).toBe(files['/index.html'])
+})
+
+it('serves the page directly for any existing lk_meta, other browsers, desktop Lark and HEAD', async () => {
+  for (const url of ['/?lk_meta', '/?lk_meta=', '/?org=a&lk_meta=custom', '/?lk%5Fmeta=x', '/?lk_meta=x&lk_meta=y']) {
+    const page = await site.inject({ url, headers: mobile })
+    expect(page.statusCode).toBe(200)
+    expect(page.headers.vary).toMatch(/user-agent/i)
+  }
+  for (const agent of ['', 'iPhone Safari', 'Android Chrome', 'Macintosh Lark/7.7', 'Windows Lark/7.7', 'iPad Lark']) {
+    const page = await site.inject({ url: '/', headers: { 'user-agent': agent } })
+    expect(page.statusCode).toBe(200)
+    expect(page.headers.vary).toMatch(/user-agent/i)
+  }
+  const head = await site.inject({ method: 'HEAD', url: '/?org=a', headers: mobile })
+  expect(head.statusCode).toBe(200)
+  expect(head.headers.location).toBeUndefined()
+  expect(head.headers.vary).toMatch(/user-agent/i)
+})
+
+it('leaves static files, deep links, services and non-GET requests alone in mobile Lark', async () => {
+  for (const url of ['/index.html', '/assets/index-abc.js', '/small.js', '/deep/link?org=dm',
+    '/cli/ospa.mjs', '/api/me', '/auth/missing', '/mcp', '/healthz']) {
+    const response = await site.inject({ url, headers: mobile })
+    expect(response.headers.location, url).toBeUndefined()
+    expect(response.statusCode, url).not.toBe(302)
+  }
+  const post = await site.inject({ method: 'POST', url: '/', headers: { ...mobile, origin } })
+  expect(post.statusCode).toBe(404)
+})
+
 it.each([
   ['/assets/index-abc.js', files['/assets/index-abc.js'], immutable],
   ['/assets/index-def.css', files['/assets/index-def.css'], immutable],

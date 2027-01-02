@@ -69,6 +69,14 @@ it('按按钮把任务排进日历，上海时间和重叠提示正确', async (
   expect(saved).toMatchObject({ taskId: task.id, visibility: 'managers', ...slot })
 })
 
+it.each([true, false])('手机打开已有日程聚焦标题（可编辑 %s）', async canEdit => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width:760px)' }))
+  fake({ 'GET /api/blocks': () => list({ ...own, canEdit }) }, '#cal')
+  render(<App />)
+  await click(/^整理材料/)
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: own.title }))
+})
+
 it.each(['feishu', 'google'] as const)('无标题的 %s 日程只读，显示上海时间和来源', async source => {
   const name = source === 'feishu' ? '飞书日程' : '谷歌日历'
   fake({ 'GET /api/blocks': () => list({ ...own, source, title: null, canEdit: false, sync: 'none' }) }, '#cal')
@@ -283,7 +291,8 @@ it('日历传入的时间即使不在空档中也选中，排期失败仅重试�
   expect(screen.getByDisplayValue(task.title)).toBeTruthy()
   expect(screen.getByRole('radio', { name: '今天 10:00–11:00', checked: true })).toBeTruthy()
   await click('保存任务')
-  await screen.findByText('任务已建好，时间没排上')
+  const retry = await screen.findByRole('dialog', { name: '任务已建好，时间没排上' })
+  expect(retry.hasAttribute('data-unsaved')).toBe(false)
   expect(screen.getByText('「准备合同」已经保存')).toBeTruthy()
   expect(screen.getByText('今天 10:00–11:00 没有排上')).toBeTruthy()
   expect(screen.getByText(/日历暂时不可用/)).toBeTruthy()

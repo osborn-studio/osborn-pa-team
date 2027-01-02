@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { UserCode, type CliLoginInfo } from '@ospa/contract'
-import { message, request } from './api'
+import { message, request, withLarkMeta } from './api'
 import { dayName, shanghai, time } from './dates'
 import { Load, SaveButton, Status, useMe, useWrite } from './ui'
 
@@ -13,7 +13,7 @@ export function Approval({ code }: { code: string }) {
         <Heading />
         <p role="alert"><Status kind="bad">确认码格式不正确，请在电脑上重新运行 ospa login。</Status></p>
       </>}
-      <a className="lk" href="/">返回今日</a>
+      <a className="lk" href={withLarkMeta('/')}>返回今日</a>
     </div>
   </main>
 }

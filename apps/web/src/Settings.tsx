@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 import type { Block, CliToken, Member } from '@ospa/contract'
-import { useLoad } from './api'
+import { useLoad, withLarkMeta } from './api'
 import { Apps, Expiry, LastUse } from './Apps'
 import { addDays, calendarDate, range, shanghai, time, today } from './dates'
 import { Icon } from './icons'
@@ -359,7 +359,7 @@ function CalendarSettings() {
         busyText="正在连接" disabled={busy} onClick={() => {
           setConnecting(true)
           session.write('ospa.calendar', JSON.stringify({ status, failing }), 10)
-          location.assign('/auth/feishu/calendar')
+          location.assign(withLarkMeta('/auth/feishu/calendar'))
         }}>{status === 'off' ? '连接飞书日历' : '重新授权'}</SaveButton>}
       {status !== 'off' && <button className="btn text" disabled={busy || connecting}
         onClick={() => setConfirming(true)}>断开连接</button>}

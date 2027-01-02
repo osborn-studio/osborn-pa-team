@@ -37,6 +37,9 @@ const csp = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 's
 const reserved = /^\/(api|auth|mcp|\.well-known)(?:[/?]|$)/
 const staticOnly = /^\/(assets|cli)(?:[/?]|$)/
 const gzipAsync = promisify(gzip)
+// Feishu reads view-meta on first load and page-meta on subsequent navigations.
+const hideBottomBar = { showBottomNavBar: 'false' }
+const larkMeta = 'lk_meta=' + encodeURIComponent(JSON.stringify({ 'page-meta': hideBottomBar, 'view-meta': hideBottomBar }))
 
 function authNavigation(req: FastifyRequest) {
   return req.method === 'GET' && req.url.startsWith('/auth/') && !isBearer(req)
@@ -133,6 +136,16 @@ export function buildApp(input: Omit<Deps, 'log'> & { log?: Logger }) {
   const root = deps.config.webDist ?? resolve(import.meta.dirname, '../../web/dist')
   const assets = join(root, 'assets') + sep
   const hasWeb = existsSync(join(root, 'index.html'))
+  if (hasWeb) app.get('/', { exposeHeadRoute: true }, async (req, reply) => {
+    reply.header('Vary', 'User-Agent')
+    const agent = req.headers['user-agent'] ?? ''
+    if (req.method === 'GET' && agent.includes('Lark/') && /iPhone|iPad|Android/.test(agent) &&
+        !new URLSearchParams(req.url.slice(1)).has('lk_meta')) {
+      const query = req.url.slice(2)
+      return reply.header('Cache-Control', 'no-store').redirect('/?' + (query ? query + '&' : '') + larkMeta, 302)
+    }
+    return reply.sendFile('index.html')
+  })
   if (hasWeb) app.register(fastifyStatic, {
     root,
     allowedPath: path => !reserved.test(path),

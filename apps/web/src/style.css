@@ -1,6 +1,10 @@
 /* 基础排版 */
 *, *::before, *::after { box-sizing: border-box }
-html { scroll-padding-block: var(--os-s4) var(--os-s7) }
+html {
+  scroll-padding-block: var(--os-s4) var(--os-s7);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 body {
   margin: 0;
   font: var(--os-w-normal) var(--os-t-md)/var(--os-lh) var(--os-font);
@@ -242,6 +246,17 @@ input, select, textarea {
   padding: var(--os-s2) var(--os-s3);
 }
 label :is(input, select), textarea { width: 100% }
+@supports (-webkit-touch-callout: none) {
+  input[type=date], input[type=time] {
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    text-align: left;
+  }
+  input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-and-time-value {
+    text-align: left;
+    margin: 0;
+  }
+}
 textarea { height: auto; min-height: calc(2 * var(--os-ctl)); display: block; resize: vertical }
 @media (hover: hover) {
   :is(input, select, textarea):enabled:hover { border-color: var(--os-ink) }
@@ -539,6 +554,7 @@ dialog > header {
   border-bottom: var(--os-bw) solid var(--os-line);
 }
 dialog h2 { font-size: var(--os-t-lg) }
+dialog.side > header h2[tabindex="-1"]:focus { outline: none }
 dialog footer {
   bottom: 0;
   margin-block: var(--os-s4) 0;

@@ -66,12 +66,12 @@ export function Record({ page, id }: { page: Page, id: string }) {
   if (item === null) return <Dialog title="没有找到这条内容" onClose={close}>
     <p>可能已经删除，或者你没有权限查看。</p>
   </Dialog>
-  if (!item) return <Dialog side title={titles[page]} onClose={close}>
+  if (!item) return <Dialog side existing title={titles[page]} onClose={close}>
     <div className="shell-read"><Load state={{ error, retry }} /></div>
   </Dialog>
   if (!('period' in item)) return <WorkForm kind={'bucket' in item ? '目标' : '任务'} item={item} close={close} />
   if (item.canEdit) return <ObjectiveForm initial={item} cycle={item.period} close={close} />
-  return <Dialog side title={item.title} onClose={close}>
+  return <Dialog side existing title={item.title} onClose={close}>
     <p>{item.ref} · {item.owner.name}负责 · {item.period.slice(0, 4)} {item.period.slice(4) || '全年'}</p>
     {item.note && <p>{item.note}</p>}
     {item.keyResults.length ? <ul className="shell-key-results" aria-label="关键结果">

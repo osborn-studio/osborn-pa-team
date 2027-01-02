@@ -113,7 +113,7 @@ export function ProjectForm({ project, close }: { project?: Project, close: () =
   const [visibility, setVisibility] = useState<Visibility>(project?.visibility ?? 'project')
   const [people, setPeople] = useState<{ key: string, person?: Stakeholder }[]>(
     project?.stakeholders.map(person => ({ key: person.id, person })) ?? [])
-  if (project && !project.canEdit) return <Dialog side title={project.title} onClose={close}>
+  if (project && !project.canEdit) return <Dialog side existing title={project.title} onClose={close}>
     <dl className="form-facts">
       <dt>负责人</dt><dd>{owner.id === me.id ? '你' : owner.name}</dd>
       <dt>截止日期</dt><dd>{dateLabel(project.dueDate)}</dd>
@@ -125,7 +125,7 @@ export function ProjectForm({ project, close }: { project?: Project, close: () =
     <p className="meta">如需修改，请联系负责人。</p>
     <CloseFooter close={close} />
   </Dialog>
-  return <FormEditor title={project ? '编辑项目' : '新建项目'} onClose={close} submit="保存项目"
+  return <FormEditor existing={!!project} title={project ? '编辑项目' : '新建项目'} onClose={close} submit="保存项目"
     deleteLabel="删除项目"
     deletePrompt="已关联的目标和任务会保留。"
     onDelete={project && (save => save('DELETE /api/projects/:id', {

@@ -8,6 +8,8 @@ import { App } from './App'
 import { refresh } from './api'
 import { fake, list, me, now, other, self } from './fake'
 import { Okr } from './Okr'
+import { OkrButton } from './OkrForm'
+import { ProjectButton } from './ProjectForm'
 import { Account } from './ui'
 
 beforeEach(() => {
@@ -319,6 +321,20 @@ const project: Project = {
   importanceReason: null, urgencyReason: null, pinnedQuadrant: null, pinnedTier: null, pinReason: null,
   quadrant: 'important_urgent', score: 73, tier: 'P1', reasons: { deadline: 12, staleReview: 6, stakeholders: 10, cooldown: 0 },
 }
+
+it.each(['项目', 'OKR'])('触屏打开原有%s时聚焦标题，新建时聚焦名称', async kind => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+  fake({})
+  render(<Account value={me}>{kind === '项目'
+    ? <><ProjectButton project={project} /><ProjectButton /></>
+    : <><OkrButton objective={objective} /><OkrButton /></>}</Account>)
+  await click(kind === '项目' ? project.title : objective.title)
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: '编辑' + (kind === '项目' ? kind : ' OKR') }))
+  await click('关闭')
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
+  await click(kind === '项目' ? '新建项目' : '新建 OKR')
+  expect(document.activeElement).toBe(screen.getByLabelText(kind === '项目' ? '项目名称' : '目标名称'))
+})
 
 it('项目沿用服务端排序，按当前范围统计复盘日期，已完成、已取消和归档的项目归到已结束', async () => {
   const item = (ref: string, changes: Partial<Project>): Project => ({

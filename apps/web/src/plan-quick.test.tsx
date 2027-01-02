@@ -1,20 +1,22 @@
-import { useState } from 'react'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { StrictMode, useState } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Block, FreeSlot, Task } from '@ospa/contract'
+import { App } from './App'
 import { Calendar } from './Calendar'
-import { fake, list, now, self } from './fake'
+import { fake, list, me, now, self } from './fake'
 import { Quick } from './plan-quick'
-import { Notify, useNotice } from './ui'
+import { Account, Notify, useNotice } from './ui'
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime('2027-01-05T15:07:00+08:00')
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.useRealTimers()
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -46,6 +48,145 @@ function Form({ at = slot, more = vi.fn() }: { at?: FreeSlot, more?: () => void 
 function click(name: string) {
   fireEvent.click(screen.getByRole('button', { name }))
 }
+
+const calendar = { view: '周' }
+
+async function openQuick(mobile = false, save = vi.fn()) {
+  vi.stubGlobal('matchMedia', () => ({ matches: mobile }))
+  fake({ 'GET /api/blocks': () => list(block), 'POST /api/blocks': save }, '?lk_meta=mobile#today')
+  history.pushState(calendar, '', '#cal')
+  const length = history.length
+  await act(async () => { render(<StrictMode><Account value={me}><Calendar /></Account></StrictMode>) })
+  fireEvent.click(document.querySelector('[data-day="2027-01-05"]')!, { clientY: 30 })
+  expect(history.length).toBe(length + 1)
+  return screen.getByLabelText('任务名称')
+}
+
+async function back() {
+  await act(async () => {
+    const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
+    history.back()
+    await popped
+  })
+}
+
+async function expectCalendar() {
+  await waitFor(() => expect(history.state).toEqual(calendar))
+  expect(location.search + location.hash).toBe('?lk_meta=mobile#cal')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await back()
+  expect(location.hash).toBe('#today')
+}
+
+it.each([true, false])('快速新建时返回询问，继续编辑和再次返回都保留草稿，放弃只回到日历（手机 %s）', async mobile => {
+  const field = await openQuick(mobile)
+  fireEvent.change(field, { target: { value: '未保存的任务' } })
+  const entry = history.state
+  await back()
+  expect(screen.getByRole('dialog', { name: '放弃修改？' })).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByText('继续编辑'))
+  click('继续编辑')
+  expect(document.activeElement).toBe(field)
+  expect(history.state).toEqual(entry)
+  await back()
+  await back()
+  expect(screen.queryByText('放弃修改？')).toBeNull()
+  expect(screen.getByDisplayValue('未保存的任务')).toBe(field)
+  await back()
+  click('放弃修改')
+  await expectCalendar()
+})
+
+it.each(['返回', 'Escape', '关闭', '点外部'])('快速新建通过%s退出，不留多余历史', async action => {
+  const field = await openQuick()
+  if (action === '返回') await back()
+  if (action === 'Escape') fireEvent.keyDown(field, { key: 'Escape' })
+  if (action === '关闭') click('关闭')
+  if (action === '点外部') fireEvent.click(document.body)
+  await expectCalendar()
+})
+
+it.each([['任务', '关闭'], ['安排', '返回']])('更多设置带入%s名称，浏览器后退、Escape 和%s都先询问', async (kind, close) => {
+  await openQuick(close === '返回')
+  if (kind === '安排') click('安排')
+  fireEvent.change(screen.getByLabelText(kind + '名称'), { target: { value: '移到侧栏' } })
+  const length = history.length
+  await act(async () => click('更多设置'))
+  const field = screen.getByDisplayValue('移到侧栏')
+  expect(document.activeElement).toBe(field)
+  expect(field.closest('dialog')?.hasAttribute('data-unsaved')).toBe(true)
+  expect(history.length).toBe(length)
+  const entry = history.state
+  await back()
+  expect(screen.getByRole('dialog', { name: '放弃修改？' })).toBeTruthy()
+  click('继续编辑')
+  expect(screen.getByDisplayValue('移到侧栏')).toBe(field)
+  expect(history.state).toEqual(entry)
+  fireEvent.keyDown(field, { key: 'Escape' })
+  click('继续编辑')
+  click(close)
+  click('放弃修改')
+  await expectCalendar()
+})
+
+it.each(['', '   '])('更多设置只带入时段和空白名称「%s」，关闭不询问', async title => {
+  const field = await openQuick()
+  fireEvent.change(field, { target: { value: title } })
+  await act(async () => click('更多设置'))
+  expect(screen.getByRole('dialog').hasAttribute('data-unsaved')).toBe(false)
+  click('关闭')
+  await expectCalendar()
+})
+
+it.each([false, true])('快速新建时点外面的导航，返回日历不会再多停一次（带名称进更多设置 %s）', async more => {
+  fake({}, '?lk_meta=mobile#today')
+  history.pushState(calendar, '', '#cal')
+  await act(async () => { render(<App />) })
+  fireEvent.click(document.querySelector('[data-day="2027-01-05"]')!, { clientY: 30 })
+  const field = screen.getByLabelText('任务名称')
+  if (more) {
+    fireEvent.change(field, { target: { value: '保留的任务' } })
+    await act(async () => click('更多设置'))
+  }
+  fireEvent.click(screen.getByRole('link', { name: '更多' }))
+  if (more) {
+    expect(location.hash).toBe('#cal')
+    click('放弃修改')
+  }
+  await screen.findByRole('link', { name: '更多', current: 'page' })
+  await back()
+  await expectCalendar()
+})
+
+it('快速新建的草稿上打开已有安排，返回分层关闭', async () => {
+  const field = await openQuick()
+  fireEvent.change(field, { target: { value: '草稿' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^例会/ })) })
+  expect(screen.getByRole('dialog', { name: '例会' })).toBeTruthy()
+  await back()
+  expect(screen.queryByRole('dialog', { name: '例会' })).toBeNull()
+  expect(screen.queryByText('放弃修改？')).toBeNull()
+  expect(screen.getByDisplayValue('草稿')).toBe(field)
+  await back()
+  click('放弃修改')
+  await expectCalendar()
+})
+
+it.each(['返回', '打开另一条安排'])('快速保存期间%s，保存成功不留多余历史', async action => {
+  let finish!: () => void
+  const save = vi.fn(() => new Promise(resolve => { finish = () => resolve({ ...block, overlaps: [] }) }))
+  await openQuick(false, save)
+  click('安排')
+  fireEvent.change(screen.getByLabelText('安排名称'), { target: { value: '新安排' } })
+  click('保存')
+  if (action === '返回') await back()
+  else await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^例会/ })) })
+  expect(screen.getByText('正在保存')).toBeTruthy()
+  expect(screen.queryByText('放弃修改？')).toBeNull()
+  await act(async () => finish())
+  if (action !== '返回') click('关闭')
+  await expectCalendar()
+})
 
 it('快速新建任务只提交名称，第二步失败后只重试排期，撤回先删安排再删任务，重试只补未完成的一步', async () => {
   const create = vi.fn(() => task)

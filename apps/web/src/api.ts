@@ -35,9 +35,18 @@ async function send(path: string, init: RequestInit) {
   return response.status === 204 ? undefined : response.json()
 }
 
+// Only carry the current container's metadata on navigation, never in saved or shared links.
+export function withLarkMeta(path: string, params = new URLSearchParams(location.search)) {
+  const meta = params.get('lk_meta')
+  if (meta === null) return path
+  const url = new URL(path, document.baseURI)
+  url.searchParams.set('lk_meta', meta)
+  return url.pathname + url.search + url.hash
+}
+
 export function loginUrl(params: URLSearchParams) {
   const org = params.get('org')
-  return '/auth/feishu/start' + (org ? '?' + new URLSearchParams({ org }) : '')
+  return withLarkMeta('/auth/feishu/start' + (org ? '?' + new URLSearchParams({ org }) : ''), params)
 }
 export function endSession() {
   return send('/auth/logout', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } })

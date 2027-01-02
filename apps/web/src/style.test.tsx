@@ -14,6 +14,32 @@ afterEach(cleanup)
 
 const css = (selector: string) => getComputedStyle(document.querySelector(selector)!)
 
+it('只在 iOS 上重置日期和时间控件，值靠左，大小与文字输入框一致', () => {
+  // jsdom 不提供原生选择器。用相邻的 span 代替 WebKit 显示值的伪元素。
+  const style = document.querySelector('style')!
+  const fields = ['date', 'time']
+  const rules = 'input[type=date], input[type=time] { -webkit-appearance: auto; box-sizing: content-box }' +
+    'input + span { text-align: center; margin: auto }' + styles.replaceAll('::-webkit-date-and-time-value', ' + span')
+  render(<label><input type="text" /><input type="date" /><span /><input type="time" /><span /></label>)
+  style.textContent = rules
+  for (const type of fields) expect(css('input[type=' + type + ']').appearance).toBe('auto')
+  style.textContent = rules.replace('@supports (-webkit-touch-callout: none)', '@media screen')
+  const text = css('input[type=text]')
+  for (const type of fields) {
+    const selector = 'input[type=' + type + ']'
+    const input = css(selector)
+    expect(input.appearance).toBe('none')
+    expect([input.boxSizing, input.width, input.height]).toEqual([text.boxSizing, text.width, text.height])
+    expect(css(selector + ' + span').textAlign).toBe('left')
+    expect(css(selector + ' + span').margin).toBe('0px')
+  }
+})
+
+it('横屏时保持原有字号比例', () => {
+  expect(css('html').getPropertyValue('text-size-adjust')).toBe('100%')
+  expect(css('html').getPropertyValue('-webkit-text-size-adjust')).toBe('100%')
+})
+
 it.each([
   { mobile: false, left: 0, right: 0 }, { mobile: false, left: 54, right: 44 },
   { mobile: true, left: 0, right: 0 }, { mobile: true, left: 44, right: 54 },

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { endSession, message } from './api'
+import { endSession, message, withLarkMeta } from './api'
 import { Icon } from './icons'
 import { session } from './storage'
 import { Dialog, SaveButton, Status, useMe } from './ui'
@@ -16,7 +16,7 @@ export function Mine({ close }: { close: () => void }) {
     setError('')
     try {
       await endSession()
-      history.replaceState(null, '', '/')
+      history.replaceState(null, '', withLarkMeta('/'))
       session.remove('ospa.returnTo')
       session.remove('ospa.pendingCli')
       window.dispatchEvent(new Event('signed-out'))

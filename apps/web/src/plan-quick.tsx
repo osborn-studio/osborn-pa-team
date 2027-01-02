@@ -1,11 +1,11 @@
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Block, BlockWrite, FreeSlot, Task } from '@ospa/contract'
 import { listen } from './events'
 import { message, refresh, removeBlock, request, RequestError } from './api'
 import { monthDay, planDay, range, shanghai, weekday } from './dates'
 import { overlap } from './drag'
 import { Icon } from './icons'
-import { Notify, SaveButton, Status } from './ui'
+import { Notify, panelHistory, replacePanelLink, SaveButton, Status, useQuestion } from './ui'
 
 type Draft = { type: 'task' | 'block', title: string, slot: FreeSlot }
 type PartialSave = { reason: string, task: Task }
@@ -113,6 +113,7 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
   const [title, setTitle] = useState('')
   const [invalid, setInvalid] = useState(false)
   const { save, failed, feedback, busy } = useCreateWithTime()
+  const { askDiscard, question } = useQuestion()
   const form = useRef<HTMLFormElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
@@ -122,9 +123,17 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
   const warning = overlap(slot, blocks)
   const label = (type === 'task' ? '任务' : '安排') + '名称'
 
+  const browserBack = useEffectEvent((stay: () => void) => {
+    if (busy) return stay()
+    if (failed || !title.trim()) return dismiss()
+    stay()
+    askDiscard(dismiss)
+  })
   useLayoutEffect(() => {
     const origin = document.activeElement
+    const panel = panelHistory(location.href, browserBack)
     return () => {
+      panel.release()
       if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true })
     }
   }, [])
@@ -168,14 +177,15 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
     }
     function outside(event: MouseEvent) {
       const target = event.target
-      if (title.trim() || !(target instanceof Element) || form.current?.contains(target)) return
-      if (!target.matches('[data-day], [data-mday]')) dismiss()
+      if (!(target instanceof Element) || form.current?.contains(target)) return
+      replacePanelLink(event)
+      if (!title.trim() && !target.matches('[data-day], [data-mday]')) dismiss()
     }
     document.addEventListener('keydown', escape)
-    document.addEventListener('click', outside, true)
+    document.addEventListener('click', outside)
     return () => {
       document.removeEventListener('keydown', escape)
-      document.removeEventListener('click', outside, true)
+      document.removeEventListener('click', outside)
     }
   })
 
@@ -230,5 +240,6 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
         <SaveButton type="submit" className="btn primary" busy={busy} disabled={disabled}>保存</SaveButton>
       </div>
     </>}
+    {question}
   </form>
 }

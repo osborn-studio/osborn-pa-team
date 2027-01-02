@@ -138,8 +138,11 @@ it.each(['', '_self'])('点击侧栏内的链接同时关掉侧栏，不会退�
   render(<Panels />)
   const link = screen.getByRole('link', { name: '去设置' })
   link.setAttribute('target', target)
+  // The hash updates before the link's popstate, which back() must not consume.
+  const navigated = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }))
   fireEvent.click(link)
-  await waitFor(() => expect(location.hash).toBe('#settings'))
+  await navigated
+  expect(location.hash).toBe('#settings')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(goBack).not.toHaveBeenCalled()
   await back()

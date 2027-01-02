@@ -197,7 +197,7 @@ function WorkEditor({ kind, item, assignee, slot, initialDueDate, close }: FormP
       : task && <div>谁能看到　{visibilityText[task.visibility]}<p className="meta">{privacyHint}</p></div>}
     <label>备注<textarea name="note" defaultValue={item?.note} maxLength={10000} /></label>
   </>
-  return <FormEditor title={(cancelled ? '已放弃的' : item ? '编辑' : '新建') + kind} onClose={close}
+  return <FormEditor existing={!!item} title={(cancelled ? '已放弃的' : item ? '编辑' : '新建') + kind} onClose={close}
     submit={(cancelled ? '恢复' : '保存') + kind} manualClose={!item && kind === '任务'}
     busy={time.busy || status.busy} feedback={<>{time.feedback}{status.feedback}</>}
     actions={(save, removing) => item && <WorkActions kind={kind} item={item} canManage={canManage}
@@ -269,7 +269,7 @@ export function WorkForm(props: FormProps) {
   const draft = useContext(Draft)
   if (!item && !draft) return <Create type={kind === '任务' ? 'task' : 'goal'}
     assignee={assignee} slot={slot} initialDueDate={initialDueDate} close={close} />
-  if (item && !item.canEdit) return <Dialog side title={item.title} onClose={close}>
+  if (item && !item.canEdit) return <Dialog side existing title={item.title} onClose={close}>
     <Facts item={item} />
     <CloseFooter close={close} />
   </Dialog>

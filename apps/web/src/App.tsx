@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CalendarState, UserCode, Uuid, type Me } from '@ospa/contract'
-import { loginUrl, message, refresh, request, RequestError } from './api'
+import { loginUrl, message, refresh, request, RequestError, withLarkMeta } from './api'
 import { session } from './storage'
 import { Account, Dialog, Notify, Status, useNotice } from './ui'
 import { Approval } from './Approval'
@@ -97,13 +97,15 @@ export function App() {
           const address = takeAddress()
           const before = takeCalendar()
           if (cli !== null) {
-            if (!params.has('cli') && UserCode.safeParse(cli).success) history.replaceState(null, '', '/?cli=' + cli)
+            if (!params.has('cli') && UserCode.safeParse(cli).success) {
+              history.replaceState(null, '', withLarkMeta('/?cli=' + cli))
+            }
           } else if (before) {
-            history.replaceState(null, '', '/#settings/sync')
+            history.replaceState(null, '', withLarkMeta('/#settings/sync'))
             const result = failure || calendarResult(before, user.calendar)
             if (result) notify(result)
           } else if (address) {
-            history.replaceState(null, '', '/' + address)
+            history.replaceState(null, '', withLarkMeta('/' + address))
           }
           session.remove(pending)
         } else if (interrupted) {

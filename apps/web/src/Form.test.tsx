@@ -217,6 +217,34 @@ function RecordButton({ item, member = false }: { item: Task | Goal, member?: bo
   </Account>
 }
 
+it.each([
+  [task, '(pointer: coarse)', '关闭', '保存任务'],
+  [goal, '(max-width:760px)', '返回', '保存目标'],
+] as const)('打开已有记录时聚焦标题，Tab 留在侧栏，关闭回到原按钮（%s）', async (item, media, action, save) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === media }))
+  fake({})
+  render(<RecordButton item={item} />)
+  const opener = screen.getByText('查看记录')
+  opener.focus()
+  await act(async () => { fireEvent.click(opener) })
+  const heading = within(screen.getByRole('dialog')).getByRole('heading', { level: 2 })
+  expect(document.activeElement).toBe(heading)
+  expect(heading.getAttribute('tabindex')).toBe('-1')
+  fireEvent.keyDown(heading, { key: 'Tab', shiftKey: true })
+  expect(document.activeElement).toBe(screen.getByText(save))
+  fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: action }))
+  await click(action)
+  expect(document.activeElement).toBe(opener)
+})
+
+it('电脑打开已有任务仍聚焦名称', async () => {
+  fake({})
+  render(<RecordButton item={task} />)
+  await click('查看记录')
+  expect(document.activeElement).toBe(screen.getByLabelText('任务名称'))
+})
+
 it('目标按轻重缓急切换象限，准确数值保留到保存', async () => {
   let saved: UpdateGoal | undefined
   fake({ ['PATCH /api/goals/' + goal.id]: body => {

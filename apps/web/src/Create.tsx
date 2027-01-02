@@ -48,7 +48,7 @@ export function Create({ type = 'task', title = '', slot, initialDueDate, close,
   if (failed) return <TimeRetry title="任务已建好，时间没排上" busy={scheduling} {...failed}
     reason={<div role="alert"><Status kind="bad">{failed.reason}</Status></div>} />
   const picker = <Chips label="要新建什么" options={types} value={selected} onChange={setSelected} />
-  return <Dialog side title="新建" onClose={close} busy={busy || scheduling}>
+  return <Dialog side title="新建" initiallyEdited={!!title.trim()} onClose={close} busy={busy || scheduling}>
     <Draft value={{ title: name, setTitle: setName, picker, setBusy, scheduling, saveTask }} key={selected}>
       {selected === 'task' && <WorkForm kind="任务" assignee={assignee} slot={slot} initialDueDate={initialDueDate} close={close} />}
       {selected === 'block' && <ScheduleDialog slot={slot} close={close} />}
@@ -199,8 +199,9 @@ type Save = ReturnType<typeof useWrite>['save']
 
 // The shared Editor has a single completion step. These panels also need cancellation,
 // field errors and a footer that stays open across a second write.
-export function FormEditor({ title, onClose, children, submit, onSave, onDelete, deleteLabel = '删除记录',
+export function FormEditor({ title, existing, onClose, children, submit, onSave, onDelete, deleteLabel = '删除记录',
   deletePrompt, actions, manualClose, busy: working, feedback }: Omit<ComponentProps<typeof Editor>, 'onSave'> & {
+  existing?: boolean,
   onSave: (data: FormData, save: Save, form: HTMLFormElement) => void | Promise<void>,
   actions?: (save: Save, removing: boolean) => ReactNode, manualClose?: boolean, feedback?: ReactNode,
 }) {
@@ -258,5 +259,5 @@ export function FormEditor({ title, onClose, children, submit, onSave, onDelete,
     {messages}
     {question}
   </>
-  return draft ? content : <Dialog side title={title} onClose={onClose} busy={busy}>{content}</Dialog>
+  return draft ? content : <Dialog side existing={existing} title={title} onClose={onClose} busy={busy}>{content}</Dialog>
 }

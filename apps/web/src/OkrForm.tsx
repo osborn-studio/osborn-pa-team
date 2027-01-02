@@ -89,7 +89,7 @@ export function ObjectiveForm({ initial, cycle, close, onSaved }: {
   const [owner, setOwner] = useState(initial?.owner ?? me)
   const [visibility, setVisibility] = useState<Visibility>(initial?.visibility ?? 'org')
   const [value, setValue] = useState(cycle)
-  if (initial && !initial.canEdit) return <Dialog side title={initial.title} onClose={close}>
+  if (initial && !initial.canEdit) return <Dialog side existing title={initial.title} onClose={close}>
     <dl className="form-facts">
       <dt>负责人</dt><dd>{owner.id === me.id ? '你' : owner.name}</dd>
       <dt>周期</dt><dd>{periodLabel(initial.period)}</dd>
@@ -102,7 +102,7 @@ export function ObjectiveForm({ initial, cycle, close, onSaved }: {
     <p className="meta">如需修改，请联系负责人。</p>
     <CloseFooter close={close} />
   </Dialog>
-  return <FormEditor title={initial ? '编辑 OKR' : '新建 OKR'} onClose={close} submit="保存 OKR"
+  return <FormEditor existing={!!initial} title={initial ? '编辑 OKR' : '新建 OKR'} onClose={close} submit="保存 OKR"
     deleteLabel="删除 OKR"
     onDelete={initial && (save => save('DELETE /api/objectives/:id', {
       params: { id: initial.id }, query: { version: initial.version },
@@ -161,7 +161,7 @@ export function OkrButton({ objective, label, className, cycle = period(today())
 
 export function ResultForm({ objective, initial, close }: { objective: Objective, initial?: KeyResult, close: () => void }) {
   const [owner, setOwner] = useState(initial?.owner.id ?? objective.owner.id)
-  return <FormEditor title={initial ? '编辑关键结果' : '添加关键结果'} onClose={close} submit="保存关键结果"
+  return <FormEditor existing={!!initial} title={initial ? '编辑关键结果' : '添加关键结果'} onClose={close} submit="保存关键结果"
     deleteLabel="删除关键结果"
     deletePrompt="已关联的目标和任务会保留。"
     onDelete={initial && (save => save('DELETE /api/key-results/:id', {

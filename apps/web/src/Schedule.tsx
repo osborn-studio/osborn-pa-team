@@ -478,7 +478,7 @@ function BlockFacts({ block, close }: { block: Block, close: () => void }) {
   const source = !block.busyOnly && block.source !== 'app' ? block.source : undefined
   const lastDay = shanghai(Date.parse(block.end) - 1).slice(0, 10)
   const calendar = source === 'feishu' ? '飞书' : '谷歌'
-  return <Dialog side title={titleOf(block)} onClose={close}>
+  return <Dialog side existing title={titleOf(block)} onClose={close}>
     <dl className="form-facts">
       <dt>时间</dt>
       <dd>{block.allDay ? <>
@@ -523,7 +523,7 @@ function EditBlock({ block: opened, close }: { block: VisibleBlock, close: () =>
   const linked = block.task ?? block.goal
   const selected = selection(value)
   const moved = selected && !unchangedTime(block, value)
-  return <FormEditor title={titleOf(block)} submit={linked ? '保存时间' : '保存安排'} onClose={close}
+  return <FormEditor existing title={titleOf(block)} submit={linked ? '保存时间' : '保存安排'} onClose={close}
     busy={cancel.busy} feedback={cancel.feedback}
     deleteLabel="删除安排" deletePrompt={'「' + titleOf(block) + '」会从日历里删除。'}
     onDelete={linked ? undefined : save => save('DELETE /api/blocks/:id', {
