@@ -1,0 +1,11 @@
+/* 新建 */
+.form-choices { list-style: none }
+.form-choices li + li { border-top: var(--os-bw) solid var(--os-line) }
+.form-choices button {
+  display: grid;
+  width: 100%;
+  gap: var(--os-s1);
+  text-align: left;
+  padding: var(--os-s3);
+  border-radius: var(--os-r-md);
+}

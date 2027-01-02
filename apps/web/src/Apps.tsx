@@ -106,7 +106,7 @@ export function Apps({ onChange }: { onChange: () => void }) {
   }
   return <section className="panel integrations">
     <header>
-      <h3>对接其他产品</h3>
+      <h2>对接其他产品</h2>
       <button className="btn primary" disabled={busy} onClick={() => setCreating(true)}>新建对接</button>
     </header>
     <Load state={apps} what="对接列表" />

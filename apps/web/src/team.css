@@ -1,0 +1,21 @@
+/* 团队 */
+.sum {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--os-s3) var(--os-s5);
+  margin-bottom: var(--os-s4);
+  color: var(--os-ink-2);
+}
+.sum b { font-size: var(--os-t-xl); margin-right: var(--os-s1) }
+.sum > :not(.st) b { color: var(--os-ink) }
+.progress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--os-s2) }
+#team tbody tr { cursor: pointer }
+#team :is(th, td):not(:first-child) { text-align: right }
+@media (max-width:760px) {
+  #team tr { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  #team td:first-child, #team td:last-child { grid-column: 1 / -1 }
+  #team td[data-l]::before { content: attr(data-l) " "; color: var(--os-ink-2); font-size: var(--os-t-sm) }
+  #team td[data-l]:not(:first-child) { text-align: left }
+  #team .task-summary > span { display: inline-flex }
+}

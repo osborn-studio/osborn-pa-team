@@ -1,0 +1,11 @@
+/* 今日 */
+.focus:has(strong) { background: var(--os-slab); border-color: var(--os-slab); color: var(--os-on-slab) }
+.focus h2.meta { margin: 0; font-weight: var(--os-w-normal); line-height: var(--os-lh) }
+.focus strong { display: block; font-size: var(--os-t-2xl); margin-block: var(--os-s2) var(--os-s1) }
+.focus strong .who { font-weight: var(--os-w-bold) }
+.focus .actions { margin-top: var(--os-s4) }
+.focus:has(strong) .meta { color: var(--os-on-slab-2) }
+.focus:has(strong) .btn { background: none; border-color: var(--os-slab-line); color: var(--os-on-slab) }
+.focus:has(strong) .primary { background: var(--os-on-slab); color: var(--os-slab) }
+.focus:has(strong) :is(.btn, .who):enabled:hover { background: var(--os-hover); color: var(--os-ink); border-color: var(--os-on-slab) }
+.focus:has(strong) :focus-visible { outline-color: var(--os-on-slab) }

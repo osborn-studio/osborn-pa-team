@@ -65,7 +65,7 @@ function Relations({ kind, item, project, setProject, onParent }: {
 
 type WorkProps = { kind: '目标' | '任务', item?: Goal | Task, assignee?: Person }
 
-function WorkEditor({ kind, item, assignee, close }: WorkProps & { close: () => void }) {
+export function WorkForm({ kind, item, assignee, close }: WorkProps & { close: () => void }) {
   const me = useMe()
   const goal = item && 'bucket' in item ? item : undefined
   const task = item && 'assignee' in item ? item : undefined
@@ -164,7 +164,7 @@ function WorkButton({ label, className, ...props }: WorkProps & ButtonProps) {
   return <>
     <button className={className ?? (props.item ? 'who' : 'btn primary')} type="button"
       onClick={() => setEditing(props)}>{label ?? props.item?.title ?? '新建' + props.kind}</button>
-    {editing && <WorkEditor {...editing} close={() => setEditing(undefined)} />}
+    {editing && <WorkForm {...editing} close={() => setEditing(undefined)} />}
   </>
 }
 

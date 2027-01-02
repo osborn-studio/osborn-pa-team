@@ -1,0 +1,72 @@
+/* 外框 */
+.app {
+  display: grid;
+  grid-template-columns: min(20%, var(--os-aside) / 2) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--os-s1);
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+  background: var(--os-surface);
+  padding: var(--os-s5) var(--os-s3);
+  border-right: var(--os-bw) solid var(--os-line);
+}
+.shell-brand { font-size: var(--os-t-lg); line-height: var(--os-lh-tight); margin: 0 var(--os-s3) var(--os-s4) }
+nav button {
+  flex-shrink: 0;
+  border-radius: var(--os-r-md);
+  text-align: left;
+  padding-inline: var(--os-s3);
+  color: var(--os-ink-2);
+}
+nav .more { display: none }
+nav .me {
+  margin-top: auto;
+  padding: var(--os-s3);
+  border-top: var(--os-bw) solid var(--os-line);
+  color: var(--os-ink-2);
+  font-size: var(--os-t-sm);
+}
+main {
+  width: 100%;
+  min-width: 0;
+  max-width: calc(3 * var(--os-dialog));
+  margin-inline: auto;
+  padding: var(--os-s5) var(--os-s6) var(--os-s7);
+}
+@media (max-width:1180px) {
+  main { padding-inline: var(--os-s4) }
+}
+@media (max-width:760px) {
+  html { scroll-padding-bottom: calc(2 * var(--os-row) + var(--os-s6) + env(safe-area-inset-bottom)) }
+  .app { display: block }
+  nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 5;
+    flex-direction: row;
+    gap: 0;
+    height: auto;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border: 0;
+    border-top: var(--os-bw) solid var(--os-line);
+  }
+  .shell-brand, nav .me, nav .wide { display: none }
+  nav .more { display: block }
+  nav button {
+    flex: 1;
+    height: var(--os-row);
+    font-size: var(--os-t-xs);
+    text-align: center;
+    padding: 0;
+    border-radius: 0;
+  }
+  nav button:focus-visible { outline-offset: calc(-1 * var(--os-s1)) }
+  main { padding-block: var(--os-s4) calc(var(--os-row) + var(--os-s5) + env(safe-area-inset-bottom)) }
+  body:has(.toast) main { padding-bottom: calc(2 * var(--os-row) + var(--os-s7) + env(safe-area-inset-bottom)) }
+}

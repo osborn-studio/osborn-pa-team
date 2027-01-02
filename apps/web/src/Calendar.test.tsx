@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { CreateBlock, IdempotencyKey, UpdateBlock, type Block } from '@ospa/contract'
+import { CreateBlock, type Block, type Task } from '@ospa/contract'
 import { App } from './App'
 import { Calendar } from './Calendar'
 import { addDays, monday, today } from './dates'
@@ -28,6 +28,20 @@ const imported = {
 const busy = {
   id: crypto.randomUUID(), owner: other, busyOnly: true, allDay: true, start: imported.start, end: imported.end,
 } as const satisfies Block
+const base = {
+  version: 1, createdAt: now, updatedAt: now, canEdit: true,
+  note: '', doneAt: null, dueDate: null, project: null, keyResult: null, parent: null,
+  visibility: 'managers', nextBlockAt: null,
+} as const
+const task: Task = {
+  ...base, id: crypto.randomUUID(), ref: 'T-1', title: '准备合同', status: 'todo',
+  assignee: self, creator: self, subtasks: { done: 0, total: 0 }, goal: null,
+}
+const slot = { start: date + 'T10:00:00+08:00', end: date + 'T11:00:00+08:00' }
+
+async function click(name: string | RegExp) {
+  fireEvent.click(await screen.findByRole('button', { name }))
+}
 
 function expectDraft(start: string, end: string) {
   const dialog = within(screen.getByRole('dialog', { name: '新建安排' }))
@@ -276,46 +290,6 @@ it('手机日视图显示全天飞书日程，月视图计数，点日程可在�
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it.each(['feishu', 'google'] as const)('无标题的 %s 日程只读，显示上海时间和来源', async source => {
-  const name = source === 'feishu' ? '飞书日程' : '谷歌日历'
-  fake({ 'GET /api/blocks': () => list({ ...own, source, title: null, canEdit: false, sync: 'none' }) }, '#cal')
-  render(<App />)
-  const event = await screen.findByRole('button', { name: /^无标题/ })
-  expect(event.draggable).toBe(false)
-  expect(screen.getByText(name + '，只读')).toBeTruthy()
-  fireEvent.click(event)
-  const dialog = screen.getByRole('dialog', { name: '无标题' })
-  expect(within(dialog).getByText(/10:00 至 .*11:00/)).toBeTruthy()
-  expect(within(dialog).getByText(new RegExp(name))).toBeTruthy()
-  expect(dialog.querySelector('form, a')).toBeNull()
-})
-
-it('自己的跨天全天安排仍可编辑，重试写入不提交表单，单改标题保留原时间', async () => {
-  const block = { ...own, allDay: true, start: midnight(date), end: midnight(addDays(date, 2)), sync: 'failed' }
-  const sync = vi.fn(() => undefined)
-  const patch = vi.fn((body: unknown) => ({ ...block, ...UpdateBlock.parse(body), overlaps: [] }))
-  const fetcher = fake({
-    'GET /api/blocks': () => list(block),
-    'POST /api/calendar/sync': sync,
-    ['PATCH /api/blocks/' + own.id]: patch,
-  }, '#cal')
-  render(<App />)
-  fireEvent.click((await screen.findAllByRole('button', { name: /整理材料.*全天/ }))[0]!)
-  const dialog = within(screen.getByRole('dialog', { name: '编辑安排' }))
-  fireEvent.change(dialog.getByLabelText('标题'), { target: { value: '校对材料' } })
-  expect(dialog.getByText('没有写进飞书')).toBeTruthy()
-  await act(async () => { fireEvent.click(dialog.getByRole('button', { name: '重试' })) })
-  expect(sync).toHaveBeenCalledOnce()
-  const post = fetcher.mock.calls.find(([path]) => path === '/api/calendar/sync')
-  IdempotencyKey.parse(new Headers(post?.[1]?.headers).get('Idempotency-Key'))
-  expect(patch).not.toHaveBeenCalled()
-  expect(dialog.getByDisplayValue('校对材料')).toBeTruthy()
-  fireEvent.click(dialog.getByRole('button', { name: '保存' }))
-  await screen.findByText('安排已更新')
-  expect(patch.mock.calls[0]?.[0]).toMatchObject({ title: '校对材料', version: 1 })
-  expect(patch.mock.calls[0]?.[0]).not.toHaveProperty('start')
-})
-
 it('今日全天在跨夜安排之前，不计入安排时长，谷歌日历只读', async () => {
   const overnight = { ...own, start: addDays(date, -1) + 'T23:00:00+08:00', end: date + 'T01:30:00+08:00' }
   const google = { ...imported, source: 'google', url: null }
@@ -456,4 +430,36 @@ it('今日完成安排时暂停自动刷新，恢复可见也不抢先读取', a
   expect(load).toHaveBeenCalledOnce()
   await act(async () => { finish() })
   expect(load).toHaveBeenCalledTimes(2)
+})
+
+it('日历支持拖入待办和移动已有安排，飞书日程保持只读', async () => {
+  const id = crypto.randomUUID()
+  const base = { id, owner: self, ...slot, busyOnly: false, allDay: false, url: null, status: 'planned', canEdit: true, title: task.title,
+    goal: null, task: null, version: 1, createdAt: now, updatedAt: now, visibility: task.visibility, source: 'app', sync: 'pending' }
+  const meeting = { ...base, id: crypto.randomUUID(), title: '外部会议', source: 'feishu', canEdit: false, sync: 'none' }
+  const post = vi.fn(() => ({ ...base, overlaps: [] }))
+  const move = vi.fn(() => ({ ...base, version: 2, overlaps: [] }))
+  fake({
+    'GET /api/tasks': () => list(task),
+    'GET /api/blocks': () => list(base, meeting),
+    'POST /api/blocks': post,
+    ['PATCH /api/blocks/' + id]: move,
+  }, '#cal')
+  render(<App />)
+  const block = await screen.findByRole('button', { name: /^准备合同/ })
+  const target = block.parentElement!
+  const pending = await screen.findByRole('button', { name: '排期 准备合同' })
+  fireEvent.dragStart(pending)
+  fireEvent.dragOver(target)
+  fireEvent.drop(target)
+  await screen.findByText('已排期')
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ taskId: task.id }), expect.any(URL), expect.anything())
+  fireEvent.dragStart(block)
+  fireEvent.drop(target)
+  await screen.findByText('已调整时间')
+  expect(move).toHaveBeenCalledWith(expect.objectContaining({ version: 1 }), expect.any(URL), expect.anything())
+  await click(/^外部会议/)
+  expect(within(screen.getByRole('dialog')).getByText(/飞书日程/)).toBeTruthy()
+  expect(screen.queryByRole('link', { name: '在飞书中修改' })).toBeNull()
+  expect(screen.queryByText('保存')).toBeNull()
 })

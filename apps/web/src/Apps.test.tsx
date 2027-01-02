@@ -36,7 +36,7 @@ it('负责人在成员下方看到对接、上次使用时间、到期提醒和�
   const fetcher = fake({ 'GET /api/apps': () => [app, second] }, '#settings')
   render(<App />)
   await screen.findByText(app.name)
-  expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual([
+  expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual([
     expect.stringMatching(/^飞书日历/), '谁能看到我的内容', '成员管理', '对接其他产品', '命令行和 AI 工具',
   ])
   expect(screen.getByText(/只读.*全公司可见的内容/)).toBeTruthy()

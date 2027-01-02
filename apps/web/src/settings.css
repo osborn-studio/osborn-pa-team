@@ -1,0 +1,16 @@
+/* 设置、应用连接和命令行登录 */
+.integrations > header { justify-content: space-between; margin-bottom: var(--os-s2) }
+.integrations .tag { margin-left: var(--os-s2) }
+pre {
+  margin: var(--os-s3) 0;
+  padding: var(--os-s4);
+  background: var(--os-sunken);
+  color: var(--os-ink);
+  border-radius: var(--os-r-md);
+  font-size: var(--os-t-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.approval { max-width: calc(var(--os-panel) + 2 * var(--os-s6)); margin: var(--os-s7) auto }
+.approval .actions { margin-block: var(--os-s4) }

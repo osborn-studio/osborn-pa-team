@@ -1,0 +1,116 @@
+/* 日历 */
+.calendar > header h2 { font-size: var(--os-t-xl) }
+.calendar, .calwrap > * { min-width: 0 }
+.calwrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(28%, var(--os-panel) / 2);
+  gap: var(--os-s4);
+  align-items: start;
+}
+.cal { padding: 0; overflow: auto; scroll-padding-inline: var(--os-bar) var(--os-s2) }
+.calgrid { display: grid; min-width: min-content }
+.axis, .hours { position: sticky; left: 0; z-index: 2; background: var(--os-surface) }
+.hours span {
+  position: absolute;
+  right: var(--os-s1);
+  transform: translateY(-50%);
+  font-size: var(--os-t-xs);
+  color: var(--os-ink-2);
+}
+.dh, .allday, .day { border-left: var(--os-bw) solid var(--os-line) }
+.dh {
+  padding: var(--os-s2);
+  border-bottom: var(--os-bw) solid var(--os-line);
+  font-size: var(--os-t-sm);
+  color: var(--os-ink-2);
+}
+.dh.now { background: var(--os-selected); color: var(--os-action); font-weight: var(--os-w-bold) }
+.allday { display: grid; gap: var(--os-s1); padding: var(--os-s1); align-content: start; min-width: 0 }
+.day {
+  position: relative;
+  background-image: linear-gradient(var(--os-line) var(--os-bw), transparent var(--os-bw));
+}
+.day.selectable { cursor: pointer; user-select: none }
+.ghost, .drop-at {
+  position: absolute;
+  inset-inline: var(--os-s1);
+  pointer-events: none;
+  font-size: var(--os-t-xs);
+  background: var(--os-selected);
+  color: var(--os-action);
+  text-align: center;
+}
+.ghost { border: var(--os-bw) dashed var(--os-action); border-radius: var(--os-r-sm); overflow: hidden }
+.drop-at { border-top: 2px solid var(--os-action) }
+.ev {
+  display: block;
+  padding-inline: var(--os-s1);
+  border-radius: var(--os-r-sm);
+  font-size: var(--os-t-sm);
+  line-height: var(--os-lh-tight);
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.day .ev { position: absolute }
+.ev i { display: block; font-style: normal; color: var(--os-ink-2); overflow: hidden; text-overflow: ellipsis }
+.ev > svg { width: 15px; height: 15px; margin-right: var(--os-s1) }
+.ev, .legend .app-key::before { background: var(--os-hover) }
+.ev.meet, .legend .meet-key::before { background: var(--os-surface); border: var(--os-bw) solid var(--os-line-control) }
+.ev.busy, .legend .busy-key::before { color: var(--os-ink-2); background: var(--os-sunken); border: var(--os-bw) solid var(--os-line) }
+.ev.wait, .legend .pending-key::before { background: var(--os-hover); border: var(--os-bw) dashed var(--os-line-control) }
+.ev[aria-current=time] { background: var(--os-selected); border: 2px solid var(--os-action) }
+.ev:enabled:hover { box-shadow: inset 0 0 0 var(--os-bw) var(--os-ink) }
+.ev:focus-visible { z-index: 1; outline-offset: calc(-1 * var(--os-s1)) }
+.drag {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--os-s3);
+  margin-bottom: var(--os-s2);
+  border-radius: var(--os-r-md);
+  border: var(--os-bw) solid var(--os-line);
+}
+.drag .meta, .month-day span { display: block }
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--os-s3);
+  margin-top: var(--os-s2);
+  color: var(--os-ink-2);
+  font-size: var(--os-t-sm);
+}
+.legend span::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: var(--os-s3);
+  height: var(--os-s3);
+  margin-right: var(--os-s1);
+  border-radius: var(--os-r-sm);
+}
+.month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--os-s1);
+  padding: var(--os-s3);
+  text-align: center;
+}
+.month-day {
+  cursor: pointer;
+  min-height: calc(var(--os-row) + var(--os-s4));
+  border-radius: var(--os-r-sm);
+  border: var(--os-bw) solid var(--os-line);
+  background: var(--os-sunken);
+}
+.month-day:hover { background: var(--os-hover) }
+.month-day[aria-current=date] { border-color: var(--os-action); background: var(--os-selected); color: var(--os-action) }
+.month-day button { min-width: var(--os-ctl); vertical-align: top }
+@media (max-width:760px) {
+  .calwrap { grid-template-columns: minmax(0, 1fr) }
+  .month { gap: 0; padding: 0 }
+  .month-day { min-height: var(--os-row) }
+  .month-day .meta { font-size: var(--os-t-xs) }
+}

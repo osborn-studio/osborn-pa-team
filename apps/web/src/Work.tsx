@@ -1,13 +1,11 @@
 import { useRef, useState } from 'react'
 import { Bucket, GoalStatus, Quadrant, TaskStatus, type Goal, type Task } from '@ospa/contract'
 import { useLoad } from './api'
-import { ScheduleButton } from './Calendar'
 import { buckets, dateLabel, quadrants, shanghai, time, today } from './dates'
 import { Icon } from './icons'
+import { ScheduleButton } from './Schedule'
 import { Empty, Load, SaveButton, Segments, Status, useMe, useWrite } from './ui'
 import { GoalButton, statuses, TaskButton } from './WorkForm'
-
-export { GoalButton, TaskButton }
 
 export function Due({ item, date = today() }: { item: Task | Goal, date?: string }) {
   const label = dateLabel(item.dueDate)
@@ -102,24 +100,24 @@ function GoalBoard({ goals, byTime }: { goals: Goal[], byTime: boolean }) {
             dragged.current = null
             setTarget(undefined)
           }}>
-          <h3>{buckets[bucket]} <span className="meta">{items.length}</span></h3>
+          <h2>{buckets[bucket]} <span className="meta">{items.length}</span></h2>
           {items.map(card)}
         </div>
       })}
     </div> : <div className="quad">
       {Quadrant.options.map(q => <div key={q} className="col">
-        <h3>{quadrants[q]}</h3>{goals.filter(g => g.quadrant === q).map(card)}
+        <h2>{quadrants[q]}</h2>{goals.filter(g => g.quadrant === q).map(card)}
       </div>)}
     </div>}
   </>
 }
 
-export function Goals({ owner }: { owner?: string }) {
+export function Goals({ owner }: { owner?: string, id?: string }) {
   const [view, setView] = useState('按时间')
   const [status, setStatus] = useState<GoalStatus | 'all'>('open')
   const goals = useLoad('GET /api/goals', { query: { owner, status: status === 'open' ? undefined : status } })
   if (owner) return <div className="panel">
-    <h3>目标</h3><Load state={goals} what="目标" />
+    <h2>目标</h2><Load state={goals} what="目标" />
     {goals.data?.items.length === 0 && <Empty>没有你可见的未完成目标。</Empty>}
     {goals.data?.items.map(g => <div key={g.id} className="row">
       <div className="grow"><GoalButton goal={g} /></div><span className="tag">{buckets[g.bucket]}</span>
@@ -127,7 +125,7 @@ export function Goals({ owner }: { owner?: string }) {
   </div>
 
   return <section id="goals">
-    <header><h2>目标</h2>
+    <header><h1>目标</h1>
       <div className="end">
         <Segments options={['按时间', '轻重缓急']} value={view} onChange={setView} />
         <select className="btn" aria-label="目标状态" value={status}
@@ -158,7 +156,7 @@ export function TaskCheck({ task }: { task: Task }) {
   </>
 }
 
-export function Tasks({ assignee }: { assignee?: string }) {
+export function Tasks({ assignee }: { assignee?: string, id?: string }) {
   const me = useMe()
   const [view, setView] = useState('我负责的')
   const [status, setStatus] = useState<TaskStatus | 'all' | 'open'>('open')
@@ -167,7 +165,7 @@ export function Tasks({ assignee }: { assignee?: string }) {
     status: status === 'open' ? undefined : status,
   } })
   if (assignee) return <div className="panel">
-    <h3>任务</h3><Load state={tasks} what="任务" />
+    <h2>任务</h2><Load state={tasks} what="任务" />
     {tasks.data?.items.length === 0 && <Empty>没有你可见的未完成任务。</Empty>}
     {tasks.data?.items.map(t => <div className="row" key={t.id}>
       <div className="grow"><TaskButton task={t} />
@@ -178,7 +176,7 @@ export function Tasks({ assignee }: { assignee?: string }) {
   </div>
 
   return <section id="tasks">
-    <header><h2>任务</h2>
+    <header><h1>任务</h1>
       <div className="end">
         <Segments options={['我负责的', '我指派的', '全部']} value={view} onChange={setView} />
         <select className="btn" aria-label="任务状态" value={status}

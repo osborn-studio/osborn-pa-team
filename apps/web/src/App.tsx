@@ -2,72 +2,8 @@ import { useEffect, useState } from 'react'
 import { UserCode, type Me } from '@ospa/contract'
 import { loginUrl, message, request, RequestError } from './api'
 import { Account, Notify, Status, useNotice } from './ui'
-import { Today } from './Today'
-import { Calendar } from './Calendar'
-import { Okr } from './Okr'
-import { Goals, Tasks } from './Work'
-import { Projects } from './Projects'
-import { Team } from './Team'
-import { Approval, Settings, VisibilityGuide } from './Settings'
-
-const pages = {
-  today: '今日', cal: '日历', okr: 'OKR', goals: '目标', tasks: '任务', projects: '项目', team: '团队', settings: '设置',
-}
-const desktop = ['okr', 'projects', 'team', 'settings']
-const routes = [...Object.keys(pages), 'more']
-const pageTitle = (page: string) => page === 'more' ? '更多' : pages[page as keyof typeof pages]
-
-function Page({ name, id }: { name: string, id?: string }) {
-  switch (name) {
-    case 'cal': return <Calendar />
-    case 'okr': return <Okr />
-    case 'goals': return <Goals />
-    case 'tasks': return <Tasks />
-    case 'projects': return <Projects />
-    case 'team': return <Team id={id} />
-    case 'settings': return <Settings />
-    case 'more': return <>
-      <header><h2>更多</h2></header>
-      <div className="panel">{desktop.map(p => <div className="row" key={p}>
-        <button className="btn text" onClick={() => { location.hash = p }}>{pageTitle(p)}</button>
-      </div>)}</div>
-    </>
-    default: return <Today />
-  }
-}
-
-function Shell({ me }: { me: Me }) {
-  const [hash, setHash] = useState(location.hash)
-  const [page, id] = hash.slice(1).split('/')
-  const current = page && routes.includes(page) ? page : 'today'
-  const key = 'ospa.visibility.' + me.id
-  const [welcome, setWelcome] = useState(() => !localStorage.getItem(key))
-  useEffect(() => {
-    function navigate() {
-      setHash(location.hash)
-      document.documentElement.scrollTop = 0
-    }
-    window.addEventListener('hashchange', navigate)
-    return () => window.removeEventListener('hashchange', navigate)
-  }, [])
-  return <div className="app">
-    <nav aria-label="主导航">
-      <h1>Osborn PA</h1>
-      {routes.map(p => <button key={p}
-        className={desktop.includes(p) ? 'wide' : p === 'more' ? 'more' : ''}
-        aria-current={current === p ? 'page' : undefined}
-        onClick={() => { location.hash = p }}>{pageTitle(p)}</button>)}
-      <div className="me">{me.name} · {me.role === 'manager' ? '负责人' : '成员'}<br />{me.orgName}</div>
-    </nav>
-    <main>
-      {welcome && current !== 'settings' && <aside className="note">
-        <VisibilityGuide />
-        <button className="btn" onClick={() => { localStorage.setItem(key, '1'); setWelcome(false) }}>知道了</button>
-      </aside>}
-      <Page name={current} id={id} />
-    </main>
-  </div>
-}
+import { Approval } from './Approval'
+import { Shell } from './Shell'
 
 let redirected = false
 const pending = 'ospa.pendingCli'

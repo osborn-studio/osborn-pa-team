@@ -1,127 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react'
-import { BlockStatus, type Block, type FreeSlot, type Goal, type Task, type Visibility } from '@ospa/contract'
+import type { Block } from '@ospa/contract'
 import { useLoad } from './api'
 import { addDays, buckets, dateLabel, monday, monthDay, shanghai, time, today, weekday } from './dates'
 import { Icon } from './icons'
-import { Dialog, Editor, Empty, Load, SaveButton, Segments, Status, useWrite, VisibilityPicker } from './ui'
+import { dayLayout, hour } from './lanes'
+import {
+  calendarNames, defaultSlot, editable, link, ScheduleDialog, span, titleOf,
+  type Appointment, type VisibleBlock, type Work,
+} from './Schedule'
+import { Empty, Load, Segments, Status, useWrite } from './ui'
 
-type Work = Goal | Task
-type VisibleBlock = Extract<Block, { busyOnly: false }>
-type Appointment = { item?: Work, block?: Block, slot?: FreeSlot }
-
-const hour = 3_600_000
 const pixels = 54
 const weekdays = ['一', '二', '三', '四', '五', '六', '日']
-export const calendarNames = { feishu: '飞书日程', google: '谷歌日历' }
-
-function span(start: number, length = hour) {
-  return { start: shanghai(start) + ':00+08:00', end: shanghai(start + length) + ':00+08:00' }
-}
-
-function defaultSlot(date = today()) {
-  const nine = Date.parse(date + 'T09:00:00+08:00')
-  return span(date === today() ? Math.max(nine, Math.ceil(Date.now() / hour) * hour) : nine)
-}
-
-function titleOf(block: Block) {
-  if (block.busyOnly) return '忙碌'
-  if (block.source !== 'app') return block.title ?? '无标题'
-  return block.title || block.task?.title || block.goal?.title || '未命名安排'
-}
-
-function editable(block: Block): block is VisibleBlock & { canEdit: true, source: 'app' } {
-  return !block.busyOnly && block.canEdit && block.source === 'app'
-}
-
-function link(item?: Work) {
-  if (!item) return {}
-  return 'bucket' in item ? { goalId: item.id } : { taskId: item.id }
-}
-
-function SyncFailure() {
-  const [queued, setQueued] = useState(false)
-  const { busy, save, feedback } = useWrite()
-  if (queued) return <div role="status"><Status kind="note">待同步到飞书</Status></div>
-  return <div className="actions">
-    <Status kind="bad">没有写进飞书</Status>
-    <SaveButton className="btn" busy={busy} busyText="正在重试" onClick={() =>
-      save('POST /api/calendar/sync', {}, '已开始同步', () => setQueued(true))}>重试</SaveButton>
-    {feedback}
-  </div>
-}
-
-function ScheduleDialog({ item, block, slot, close }: Appointment & { close: () => void }) {
-  const [visibility, setVisibility] = useState<Visibility>(block?.visibility ?? item?.visibility ?? 'managers')
-  if (block && !editable(block)) {
-    return <Dialog title={titleOf(block)} onClose={close}>
-      {block.allDay ? <p>全天</p>
-        : <p>{shanghai(block.start).replace('T', ' ')} 至 {shanghai(block.end).replace('T', ' ')}（上海时间）</p>}
-      <p className="meta">{block.busyOnly ? '私人安排，只显示忙碌时间。'
-        : block.source === 'app' ? '只有本人可以修改这段安排。' : calendarNames[block.source] + '，只读'}</p>
-      {!block.busyOnly && block.source !== 'app' && block.url && <p>
-        <a href={block.url} target="_blank" rel="noopener">{block.source === 'feishu' ? '在飞书中修改' : '在谷歌日历中修改'}</a>
-      </p>}
-      {block.sync === 'failed' && <SyncFailure />}
-    </Dialog>
-  }
-  const { start, end } = slot ?? block ?? defaultSlot()
-  const related = item ?? block?.goal ?? block?.task
-  return <Editor title={block ? '编辑安排' : item ? '排期' : '新建安排'} onClose={close}
-    deleteLabel="删除安排"
-    onDelete={block && (save => save('DELETE /api/blocks/:id', {
-      params: { id: block.id }, query: { version: block.version },
-    }, '已删除安排'))}
-    onSave={(form, save) => {
-      const fields = { title: String(form.get('title')).trim(), visibility }
-      if (!fields.title) throw new Error('请填写安排的标题。')
-      const times = { start: form.get('start') + ':00+08:00', end: form.get('end') + ':00+08:00' }
-      // Feishu may have extended an existing block beyond the 24-hour input limit.
-      const changed = form.get('start') !== shanghai(start) || form.get('end') !== shanghai(end)
-      const duration = Date.parse(times.end) - Date.parse(times.start)
-      if ((!block || changed) && (duration <= 0 || duration > 24 * hour)) {
-        throw new Error('结束时间需晚于开始时间，时长不能超过 24 小时。')
-      }
-      return block ? save('PATCH /api/blocks/:id', {
-        params: { id: block.id },
-        body: { ...fields, ...changed && times, version: block.version, status: BlockStatus.parse(form.get('status')) },
-      }, '安排已更新') : save('POST /api/blocks', { body: { ...fields, ...times, ...link(item) } }, '已排期')
-    }}>
-    {block?.sync === 'failed' && <SyncFailure />}
-    {related && <div className="meta">关联{related.ref.startsWith('T') ? '任务' : '目标'} · {related.title}</div>}
-    <label>标题<input name="title" required maxLength={200} defaultValue={block ? titleOf(block) : item?.title} /></label>
-    <div className="pair">
-      <label>开始时间<input type="datetime-local" name="start" required defaultValue={shanghai(start)} /></label>
-      <label>结束时间<input type="datetime-local" name="end" required defaultValue={shanghai(end)} /></label>
-    </div>
-    <div className="meta">按上海时间排期，最长 24 小时。无权查看内容的同事只能看到忙碌时间。</div>
-    {block && <label>状态<select name="status" defaultValue={block.status}>
-      <option value="planned">已安排</option><option value="done">已完成</option><option value="cancelled">已取消</option>
-    </select></label>}
-    <VisibilityPicker value={visibility} onChange={setVisibility}
-      project={!!item?.project || item?.visibility === 'project' || block?.visibility === 'project'} />
-  </Editor>
-}
-
-export function ScheduleButton({ item, slot, label = '排期', className = 'btn text' }:
-  { item?: Work, slot?: FreeSlot, label?: string, className?: string }) {
-  const [draft, setDraft] = useState<Appointment>()
-  const { save, busy, feedback } = useWrite()
-  return <>
-    <SaveButton className={className} busy={busy} busyText="正在排期" onClick={() => item && slot
-      ? save('POST /api/blocks', { body: { ...slot, ...link(item) } }, '已排期')
-      : setDraft({ item, slot: slot ?? defaultSlot() })}>{label}</SaveButton>
-    {feedback}
-    {draft && <ScheduleDialog {...draft} close={() => setDraft(undefined)} />}
-  </>
-}
-
-export function BlockButton({ block }: { block: Block }) {
-  const [draft, setDraft] = useState<Block>()
-  return <>
-    <button type="button" className="who" onClick={() => setDraft(block)}>{titleOf(block)}</button>
-    {draft && <ScheduleDialog block={draft} close={() => setDraft(undefined)} />}
-  </>
-}
 
 function Backlog({ onDrag, onSelect, mobile }: {
   onDrag: (event: DragEvent, item: Work) => void, onSelect: (item: Work) => void, mobile: boolean,
@@ -131,7 +21,7 @@ function Backlog({ onDrag, onSelect, mobile }: {
   const [expanded, setExpanded] = useState(false)
   const items = [...goals.data?.items ?? [], ...tasks.data?.items ?? []].filter(item => !item.nextBlockAt)
   return <aside className="panel">
-    <h3>{mobile ? '选择要排期的事项' : '拖进日历来排期'}</h3>
+    <h2>{mobile ? '选择要排期的事项' : '拖进日历来排期'}</h2>
     <Load state={goals} what="目标" /><Load state={tasks} what="任务" />
     {!items.length && goals.data && tasks.data && <Empty>没有待排期的事项。新建目标或任务后就能在这里排期。</Empty>}
     {(expanded ? items : items.slice(0, 3)).map(item =>
@@ -158,31 +48,6 @@ function calendarDays(date: string, view: string) {
   const from = view === '月' ? monthStart(date, 0) : view === '3 天' ? addDays(date, -1) : monday(date)
   const count = view === '月' ? Number(addDays(monthStart(date, 1), -1).slice(8)) : view === '3 天' ? 3 : 7
   return Array.from({ length: count }, (_, i) => addDays(from, i))
-}
-
-// Split overnight blocks at Shanghai midnight. Allow a full touch target for short blocks.
-function dayLayout(date: string, blocks: Block[]) {
-  const midnight = Date.parse(date + 'T00:00:00+08:00')
-  const active = blocks.filter(b => Date.parse(b.end) > midnight && Date.parse(b.start) < midnight + 24 * hour)
-  const events = active.filter(b => !b.allDay)
-    .map(block => {
-      const start = Math.max(0, (Date.parse(block.start) - midnight) / hour)
-      const end = Math.min(24, (Date.parse(block.end) - midnight) / hour)
-      return { block, top: start * pixels, height: Math.max((end - start) * pixels, 44), lane: 0, width: 1 }
-    }).sort((a, b) => a.top - b.top)
-  let lanes: number[] = []
-  let group = 0
-  for (const [index, event] of events.entries()) {
-    if (lanes.every(end => end <= event.top)) {
-      lanes = []
-      group = index
-    }
-    const free = lanes.findIndex(end => end <= event.top)
-    event.lane = free < 0 ? lanes.length : free
-    lanes[event.lane] = event.top + event.height
-    for (let i = group; i <= index; i++) events[i]!.width = lanes.length
-  }
-  return { date, midnight, events, allDay: active.filter(b => b.allDay), active }
 }
 
 function Month({ days, select, create }: {
@@ -427,7 +292,7 @@ export function Calendar({ user }: { user?: string }) {
   const dates = calendarDays(date, view)
   const blocks = useLoad('GET /api/blocks', { query: { from: dates[0]!, to: dates.at(-1)!, user } }, { poll: true })
   const items = blocks.data?.items.filter(block => block.status !== 'cancelled') ?? []
-  let days = dates.map(d => dayLayout(d, items))
+  let days = dates.map(d => dayLayout(d, items, pixels, 44))
   if (view === '周' && !user && days.slice(5).every(d => d.date !== date && !d.active.length)) days = days.slice(0, 5)
   const from = days[0]!.date
   const to = days.at(-1)!.date
@@ -443,7 +308,7 @@ export function Calendar({ user }: { user?: string }) {
   }
   return <section className="calendar" aria-label="日历">
     <header>
-      <h2>{heading}</h2>
+      {user ? <h2>{heading}</h2> : <h1>{heading}</h1>}
       <div className="end">
         <Segments options={['日', user ? '3 天' : '周', '月']} value={view} onChange={setView} />
         <div className="seg">

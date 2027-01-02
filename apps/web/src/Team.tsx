@@ -4,8 +4,9 @@ import { useLoad } from './api'
 import { Calendar } from './Calendar'
 import { addDays, duration, monday, period, today } from './dates'
 import { Okr } from './Okr'
-import { Goals, TaskButton, Tasks } from './Work'
 import { Empty, Load, Segments, Status, useMe } from './ui'
+import { Goals, Tasks } from './Work'
+import { TaskButton } from './WorkForm'
 
 function attention(row: TeamRow) {
   return Number(row.tasks.overdue + row.okr.atRisk + row.okr.stale > 0)
@@ -17,7 +18,7 @@ function Colleague({ row }: { row: TeamRow }) {
   return <>
     <header>
       <button className="btn" onClick={() => { location.hash = 'team' }}>返回团队</button>
-      <h2>{member.name}</h2>
+      <h1>{member.name}</h1>
       <p>{tasks.overdue} 项逾期，{okr.atRisk} 项关键结果有风险，{okr.stale} 项两周没更新</p>
       {me.role === 'manager' && member.id !== me.id && <div className="end">
         <TaskButton assignee={member} label="指派任务" />
@@ -60,7 +61,7 @@ export function Team({ id }: { id?: string }) {
     {row ? <Colleague key={id} row={row} /> : rows && <p>找不到这位同事，请<a href="#team">返回团队</a>重新选择。</p>}
   </>
   return <section id="team">
-    <header><h2>团队</h2><p>需要关注的排在前面</p>
+    <header><h1>团队</h1><p>需要关注的排在前面</p>
       <div className="end"><Segments options={['今天', '本周', '本月']} value={range} onChange={setRange} /></div>
     </header>
     <Load state={team} what="团队数据" />
