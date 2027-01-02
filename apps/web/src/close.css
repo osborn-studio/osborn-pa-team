@@ -1,1 +1,64 @@
 /* 结束今天 */
+.close-back {
+  color: var(--os-ink-2);
+  font-size: var(--os-t-sm);
+  min-height: var(--os-ctl-s);
+  margin-bottom: var(--os-s2);
+  text-decoration: none;
+}
+.close-back svg { width: 16px; height: 16px }
+.close-back:hover { text-decoration: underline }
+.close-intro p { color: var(--os-ink-2); margin-top: var(--os-s1) }
+.close-fields > :is(.seg, .btn) { justify-self: start }
+.close-fields ul { list-style: none }
+.close-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--os-s2);
+  font-size: var(--os-t-md);
+  margin-bottom: var(--os-s2);
+}
+.close-heading span { font-weight: var(--os-w-normal); color: var(--os-ink-2) }
+.close-row { flex-wrap: wrap }
+.close-row > .bd { flex-basis: calc(2 * var(--os-row)) }
+.close-row > select { width: auto }
+.close-row:last-child { padding-bottom: 0 }
+.close-meta { display: flex; flex-wrap: wrap; gap: var(--os-s1) var(--os-s3) }
+.close-step { max-width: calc(var(--os-panel) + var(--os-s6) * 5) }
+.close-step h2 { margin-block: var(--os-s2) var(--os-s1); font-size: var(--os-t-xl) }
+.close-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--os-s2);
+  margin-top: var(--os-s5);
+}
+.close-result .bd > :is(span, button) { margin-left: var(--os-s2) }
+.close-stick { margin-top: var(--os-s2) }
+.close-stick .btn { width: 100%; max-width: var(--os-dialog) }
+
+@media (max-width:760px) {
+  .close-fields > .seg { justify-self: stretch }
+  .close-row > select { width: calc(var(--os-ctl) * 4) }
+  .close-row > .close-long { width: 100% }
+  .close-options { grid-template-columns: minmax(0, 1fr) }
+  .close-fields:has(.close-stick) { padding-bottom: calc(var(--os-row) + var(--os-s5)) }
+  .close-stick {
+    position: fixed;
+    inset-inline: 0;
+    bottom: calc(var(--shell-tabs,60px) + env(safe-area-inset-bottom));
+    z-index: 5;
+    background: var(--os-surface);
+    border-top: var(--os-bw) solid var(--os-line);
+    padding: var(--os-s2) var(--os-s4);
+    text-align: center;
+  }
+  html:has(.close-stick) {
+    scroll-padding-bottom: calc(var(--shell-tabs,60px) + var(--os-row) + var(--os-s5) + env(safe-area-inset-bottom));
+  }
+  body:has(.close-stick) .toast {
+    bottom: calc(var(--shell-tabs,60px) + var(--os-row) + var(--os-s4) + env(safe-area-inset-bottom));
+  }
+  html:has(.close-stick):has(.toast) {
+    scroll-padding-bottom: calc(var(--shell-tabs,60px) + 2 * var(--os-row) + var(--os-s6) + env(safe-area-inset-bottom));
+  }
+}
