@@ -29,7 +29,9 @@ function daysSinceUpdate(result: KeyResult, now: number) {
 
 function conclusion(items: Objective[], now: number) {
   if (!items.some(o => o.status !== 'dropped')) return '这个周期还没有 OKR'
-  const results = items.filter(o => o.status === 'active').flatMap(o => o.keyResults)
+  const active = items.filter(o => o.status === 'active')
+  if (!active.length) return '这个周期的目标都完成了'
+  const results = active.flatMap(o => o.keyResults)
   if (!results.length) return '还没有关键结果'
   const off = results.filter(k => k.confidence === 'off_track').length
   const risk = results.filter(k => k.confidence === 'at_risk').length

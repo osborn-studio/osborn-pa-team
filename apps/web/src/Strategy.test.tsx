@@ -161,6 +161,20 @@ it('关键结果未更新过时从创建时算满 14 天，自己没有提醒，
   expect(screen.getByRole('button', { name: '提醒：完成验收' })).toBeTruthy()
 })
 
+it('周期内除已放弃外的目标都完成了，有进行中的空目标时仍提示缺少关键结果', async () => {
+  const items: Objective[] = [
+    { ...objective, status: 'done', progress: 1, keyResults: [result('完成回访', { progress: 1 })] },
+    { ...objective, id: crypto.randomUUID(), ref: 'O-2', status: 'dropped' },
+  ]
+  fake({ 'GET /api/objectives': () => list(...items) }, '#okr')
+  render(<App />)
+  await screen.findByText('完成回访')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('这个周期的目标都完成了')
+  items.push({ ...objective, id: crypto.randomUUID(), ref: 'O-3' })
+  await act(async () => refresh())
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('还没有关键结果')
+})
+
 it('OKR 切换公司、我的和全部，没写关键结果的目标没有百分比', async () => {
   const personal: Objective = { ...objective, visibility: 'private' }
   fake({ 'GET /api/objectives': (_, url) => url.searchParams.get('owner') === me.id ? list() : list(personal) }, '#okr')
@@ -334,12 +348,38 @@ it('项目沿用服务端排序，按当前范围统计复盘日期，已完成�
   await click('已结束')
   expect(names()).toEqual(['P-5', 'P-6', 'P-7'])
   expect(screen.getByRole('heading', { name: '没有到复盘日期的项目' })).toBeTruthy()
+  expect(screen.queryByText('还没定复盘日期')).toBeNull()
   expect(screen.getByText('已完成')).toBeTruthy()
   expect(screen.getByText('已取消')).toBeTruthy()
   await click('全部')
   expect(names()).toHaveLength(7)
   expect(read).toHaveBeenCalledTimes(1)
 })
+
+it.each([{ lifecycle: 'done' }, { lifecycle: 'cancelled' }, { attention: 'archived' }] as const)(
+  '已结束的项目不计入复盘标题，列表和详情不再提示复盘（%j）', async state => {
+    const ended = { ...project, ...state, nextReview: '2026-11-23' }
+    const active = { ...project, id: crypto.randomUUID(), title: '新项目', ref: 'P-2' }
+    fake({
+      'GET /api/projects': () => list<Project>(ended, active),
+      'GET /api/projects/P-1': () => ended,
+    }, '#projects')
+    render(<App />)
+    await screen.findByText(active.title)
+    await click('全部')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('「新项目」该复盘了')
+    await click('已结束')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('没有到复盘日期的项目')
+    const link = screen.getByRole('link', { name: project.title })
+    expect(link.closest('li')?.textContent).toContain('任务完成 3/8')
+    expect(screen.queryByText(/该复盘|已过 30 天/)).toBeNull()
+    fireEvent.click(link)
+    await screen.findByRole('heading', { level: 1, name: project.title })
+    expect(screen.getByText('任务完成 3/8')).toBeTruthy()
+    expect(screen.queryByText(/该复盘|已过 30 天/)).toBeNull()
+    expect(screen.getByText('下次复盘').nextElementSibling?.textContent).toBe('11 月 23 日')
+  },
+)
 
 it('项目先显示一百行，结论和数量包含下一页的复盘', async () => {
   let fail = false
@@ -395,6 +435,7 @@ it('项目详情支持小写编号，按时间倒序显示复盘，保留可查�
   expect(screen.getByRole('link', { name: '项目' }).getAttribute('href')).toBe('#projects')
   expect(screen.queryByRole('button', { name: '编辑项目' })).toBeNull()
   expect(screen.queryByRole('button', { name: '写复盘' })).toBeNull()
+  expect(screen.queryByText('还没定复盘日期')).toBeNull()
   const history = (await screen.findByText(review.conclusion)).closest('ul')!
   expect(within(history).getAllByRole('listitem').map(el => el.querySelector('p')?.textContent)).toEqual(['寄出样品', '确认需求'])
   for (const [field, value] of [['预期成果', '没有记录'], ['参与人', '没有记录'], ['下次复盘', '还没定'],
@@ -444,6 +485,30 @@ it('项目读取暂时失败可以重试，刷新失败保留内容，权限撤�
   await screen.findByRole('heading', { level: 1, name: '没有找到这个项目' })
   expect(screen.queryByText(project.title)).toBeNull()
   expect(location.hash).toBe('#projects/P-1')
+})
+
+it('删除项目后从列表返回，跳过已删除的详情', async () => {
+  let deleted = false
+  fake({
+    'GET /api/projects/P-1': () => deleted
+      ? Response.json({ error: { code: 'not_found', message: '项目已删除' } }, { status: 404 }) : project,
+    ['DELETE /api/projects/' + project.id]: () => { deleted = true },
+  }, '#tasks')
+  history.pushState(null, '', '#projects/P-1')
+  render(<App />)
+  await click('编辑项目')
+  await click('删除项目')
+  const confirm = within(screen.getByRole('dialog', { name: '删除项目？' }))
+  fireEvent.click(confirm.getByRole('button', { name: '删除项目' }))
+  await screen.findByRole('heading', { level: 1, name: '还没有项目' })
+  expect(location.hash).toBe('#projects')
+  await act(async () => {
+    const back = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
+    history.back()
+    await back
+  })
+  expect(location.hash).toBe('#tasks')
+  await screen.findByText('没有你负责的任务')
 })
 
 it('项目详情支持 UUID，取消删除仍留在详情，确认删除带版本并回到项目列表', async () => {

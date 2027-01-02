@@ -175,6 +175,30 @@ it('项目能选两周后复盘，保存参与人、复盘周期和相关人', a
   }))
 })
 
+it('相关人姓名为空时，保存项目展开更多设置和相关人，聚焦并提示必填', () => {
+  const post = vi.fn(() => project)
+  fake({ 'POST /api/projects': post })
+  render(<Account value={me}><ProjectButton /></Account>)
+  click('新建项目')
+  fill('项目名称', project.title)
+  more()
+  fireEvent.click(screen.getByText('相关人（0）'))
+  click('添加相关人')
+  const name = screen.getByLabelText('姓名或组织')
+  const people = name.closest('details')!
+  const settings = screen.getByText(/更多设置/).closest('details')!
+  fireEvent.click(screen.getByText('相关人（1）'))
+  more()
+  expect(people.open).toBe(false)
+  expect(settings.open).toBe(false)
+  click('保存项目')
+  expect(settings.open).toBe(true)
+  expect(people.open).toBe(true)
+  expect(document.activeElement).toBe(name)
+  expect(screen.getByRole('alert').textContent).toContain('请填写姓名或组织。')
+  expect(post).not.toHaveBeenCalled()
+})
+
 it('超过五个可选参与人时用下拉框，改成负责人后不再列为参与人', async () => {
   const people = [self, other, ...Array.from({ length: 5 }, (_, i) =>
     ({ ...other, id: crypto.randomUUID(), name: '同事' + i }))]
@@ -227,6 +251,25 @@ it('编辑项目保留原日期和版本，写复盘未选日期时沿用周期'
   fill('复盘结论', '确认试点范围')
   click('保存复盘')
   await waitFor(() => expect(review).toEqual({ conclusion: '确认试点范围' }))
+})
+
+it.each([
+  [1, '选择日期'], [7, '一周后'], [0, '先不定'], [-1, '先不定'],
+] as const)('无周期项目写复盘，距原定日期 %i 天时默认选中「%s」并保存', async (days, name) => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(now))
+  const nextReview = addDays(today(), days)
+  let review: CreateReview | undefined
+  fake({ ['POST /api/projects/' + project.id + '/reviews']: body => {
+    review = CreateReview.parse(body)
+    return { id: crypto.randomUUID(), projectId: project.id, person: self, createdAt: now, ...review }
+  } })
+  render(<Account value={me}><ReviewButton project={{ ...project, reviewCadenceDays: null, nextReview }} /></Account>)
+  click('写复盘')
+  expect(screen.getByRole('radio', { name, checked: true })).toBeTruthy()
+  if (name === '选择日期') expect(screen.getByLabelText('下次复盘日期')).toHaveProperty('value', nextReview)
+  fill('复盘结论', '确认试点范围')
+  click('保存复盘')
+  await waitFor(() => expect(review).toEqual({ conclusion: '确认试点范围', nextReview: days > 0 ? nextReview : null }))
 })
 
 it('编辑中刷新清单，保留对齐草稿并使用打开时的版本', async () => {

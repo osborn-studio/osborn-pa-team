@@ -4,11 +4,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { Block, Goal, Link, Task } from '@ospa/contract'
 import * as api from './api'
 import { DoneCheck, isDone, useDone, useLinked, useStatus } from './done'
-import { fake, me, now, other, self } from './fake'
+import { fake, list, me, now, other, self } from './fake'
 import { Account, Notify, useNotice } from './ui'
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -77,18 +78,20 @@ it('只补读我的应用安排中缺少的关联项，每个读一次，最多�
   expect(fetcher).toHaveBeenCalledTimes(8)
 })
 
-it('目标详情按非取消任务计数，刷新期间保留旧值，权限收回后清空', async () => {
+it('目标详情按非取消任务计数，刷新期间及临时失败时保留旧值，权限收回后清空', async () => {
   let resume!: () => void
   const gate = new Promise<void>(resolve => { resume = resolve })
   const read = vi.fn().mockResolvedValueOnce({
     ...goal, status: 'done', children: [], blocks: [], tasks: [task, { ...task, status: 'done' }, { ...task, status: 'cancelled' }],
-  }).mockImplementationOnce(async () => { await gate; return forbidden() })
+  }).mockRejectedValueOnce(new Error('读取失败')).mockImplementationOnce(async () => { await gate; return forbidden() })
   fake({ ['GET ' + goalPath]: read })
   const both = { ...linked, goal: link(goal) }
   const { result } = renderHook(() => useLinked([both], [task]), { wrapper: Page })
   await waitFor(() => expect(result.current[goal.id]).toEqual({ ...goal, status: 'done', tasks: { total: 2, done: 1 } }))
+  await act(async () => api.refresh())
+  expect(isDone(both, result.current)).toBe(true)
   act(api.refresh)
-  await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
   expect(isDone(both, result.current)).toBe(true)
   resume()
   await waitFor(() => expect(result.current[goal.id]).toBeUndefined())
@@ -171,13 +174,90 @@ it.each([
   expect(check.type).toBe('checkbox')
   expect(check.checked).toBe(target.status === 'done')
   fireEvent.click(check)
-  expect(check.disabled).toBe(true)
-  await screen.findByText(notice)
+  expect(check.checked).toBe(status === 'done')
   expect(check.disabled).toBe(false)
+  expect(check.getAttribute('aria-disabled')).toBe('true')
+  await screen.findByText(notice)
+  expect(check.checked).toBe(status === 'done')
+  expect(check.getAttribute('aria-disabled')).toBe('true')
   await click('撤回')
   expect(fetcher).toHaveBeenCalledTimes(2)
   expect(writes).toEqual([{ status, version: 3 }, { status: target.status, version: 11 }])
   expect(screen.getByText('已撤回')).toBeTruthy()
+})
+
+function TaskCheck({ scheduled = false }) {
+  const { data, error } = api.useLoad('GET /api/tasks')
+  const item = data?.items[0]
+  return <>{error}{item && (scheduled
+    ? <DoneCheck target={linked} lookup={{ [item.id]: item }} />
+    : <DoneCheck target={item} />)}</>
+}
+
+it.each([false, true])('保存后等任务刷新才可再次勾选，撤回后恢复原状（从安排操作 %s）', async scheduled => {
+  const done = { ...task, status: 'done', version: 4 }
+  const restored = { ...task, version: 5 }
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  const read = vi.fn().mockReturnValueOnce(list(task)).mockImplementationOnce(async () => {
+    await gate
+    return list(done)
+  }).mockReturnValue(list(restored))
+  const write = vi.fn().mockReturnValueOnce(done).mockReturnValueOnce(restored)
+  fake({ 'GET /api/tasks': read, ['PATCH ' + taskPath]: write })
+  render(<Page><TaskCheck scheduled={scheduled} /></Page>)
+  const check = await screen.findByRole<HTMLInputElement>('checkbox')
+  check.focus()
+  fireEvent.click(check)
+  await screen.findByText('「核对报价」已完成')
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  expect(document.activeElement).toBe(check)
+  expect(check.checked).toBe(true)
+  expect(check.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(check)
+  expect(write).toHaveBeenCalledOnce()
+  expect(check.checked).toBe(true)
+  await act(async () => finish())
+  expect(check.getAttribute('aria-disabled')).not.toBe('true')
+  expect(check.checked).toBe(true)
+  await click('撤回')
+  expect(check.checked).toBe(false)
+  expect(check.getAttribute('aria-disabled')).not.toBe('true')
+})
+
+it('保存后列表刷新失败，回到最后读到的状态，允许重新勾选', async () => {
+  const read = vi.fn().mockReturnValueOnce(list(task)).mockRejectedValue(new Error('刷新失败'))
+  const write = vi.fn(() => ({ ...task, status: 'done', version: 4 }))
+  fake({ 'GET /api/tasks': read, ['PATCH ' + taskPath]: write })
+  render(<Page><TaskCheck /></Page>)
+  const check = await screen.findByRole<HTMLInputElement>('checkbox')
+  vi.useFakeTimers()
+  await act(async () => fireEvent.click(check))
+  expect(screen.getByText('刷新失败')).toBeTruthy()
+  await act(() => vi.advanceTimersByTimeAsync(10_000))
+  expect(check.checked).toBe(false)
+  expect(check.getAttribute('aria-disabled')).not.toBe('true')
+  await act(async () => fireEvent.click(check))
+  expect(write).toHaveBeenCalledTimes(2)
+})
+
+it('保存失败或冲突时选择先不保存，恢复原状并允许重试', async () => {
+  const write = vi.fn().mockRejectedValueOnce(new Error('网络中断')).mockReturnValueOnce(Response.json({
+    error: { code: 'conflict', message: '已有更新', current: { ...task, version: 8 } },
+  }, { status: 409 }))
+  fake({ ['PATCH ' + taskPath]: write })
+  render(<Page><DoneCheck target={task} /></Page>)
+  const check = screen.getByRole<HTMLInputElement>('checkbox')
+  fireEvent.click(check)
+  expect(check.checked).toBe(true)
+  await screen.findByRole('alert')
+  expect(check.checked).toBe(false)
+  expect(check.getAttribute('aria-disabled')).not.toBe('true')
+  fireEvent.click(check)
+  await screen.findByRole('dialog', { name: '保存冲突' })
+  await click('先不保存')
+  expect(check.checked).toBe(false)
+  expect(check.getAttribute('aria-disabled')).not.toBe('true')
 })
 
 it('从安排操作先读关联任务，用读到的版本保存，再次取消完成时回到进行中', async () => {
@@ -200,10 +280,16 @@ it('从安排操作先读关联任务，用读到的版本保存，再次取消�
 it('已知的关联目标决定勾选状态，取消完成直接写目标', async () => {
   const done = { ...goal, status: 'done', version: 8 } as const
   const { writes, fetcher } = trackWrites(goalPath, done)
-  render(<Page><DoneCheck target={{ ...block, goal: link(goal) }} lookup={{ [goal.id]: done }} /></Page>)
-  const check = screen.getByRole('checkbox', { name: '取消完成安排：审阅合同', checked: true })
+  const target = { ...block, goal: link(goal) }
+  const { rerender } = render(<DoneCheck target={target} lookup={{ [goal.id]: done }} />, { wrapper: Page })
+  const check = screen.getByRole<HTMLInputElement>('checkbox', { name: '取消完成安排：审阅合同', checked: true })
   fireEvent.click(check)
   await screen.findByText('已改回没完成')
+  expect(check.checked).toBe(false)
+  expect(check.getAttribute('aria-disabled')).toBe('true')
+  rerender(<DoneCheck target={target} lookup={{ [goal.id]: { ...goal, version: 11 } }} />)
+  expect(check.checked).toBe(false)
+  expect(check.getAttribute('aria-disabled')).not.toBe('true')
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(writes).toEqual([{ version: 8, status: 'open' }])
 })
@@ -243,8 +329,12 @@ it('读关联记录期间禁用勾选，断网时提示原因且不误改安排'
   render(<Page><DoneCheck target={linked} /></Page>)
   const input = screen.getByRole('checkbox') as HTMLInputElement
   fireEvent.click(input)
-  expect(input.disabled).toBe(true)
+  expect(input.checked).toBe(true)
+  expect(input.getAttribute('aria-disabled')).toBe('true')
+  expect(input.disabled).toBe(false)
   expect((await screen.findByRole('alert')).textContent).toContain('网络中断')
+  expect(input.checked).toBe(false)
+  expect(input.getAttribute('aria-disabled')).not.toBe('true')
   expect(input.disabled).toBe(false)
   expect(fetcher).toHaveBeenCalledTimes(1)
 })

@@ -25,9 +25,14 @@ function reviewDate(date: string | null) {
   return <Status kind="warn">{projectDate(date)}该复盘，已过 {days} 天</Status>
 }
 
-function ReviewState({ project: { nextReview, tasks } }: { project: Project }) {
+function ended(p: Project) {
+  return p.lifecycle === 'done' || p.lifecycle === 'cancelled' || p.attention === 'archived'
+}
+
+function ReviewState({ project }: { project: Project }) {
+  const { tasks } = project
   return <>
-    {reviewDate(nextReview)}
+    {!ended(project) && reviewDate(project.nextReview)}
     <span>{tasks.total ? `任务完成 ${tasks.done}/${tasks.total}` : '还没有关联任务'}</span>
   </>
 }
@@ -138,7 +143,13 @@ function ProjectDetails({ project: p }: { project: Project }) {
     {/* ProjectForm 的 close 不区分保存、取消和删除，只有删除成功才离开详情。 */}
     {editing && p.canEdit && <Notify.Provider value={(text, undo) => {
       notify(text, undo)
-      if (text === '项目已删除' && location.hash === address) location.hash = 'projects'
+      if (text !== '项目已删除' || location.hash !== address) return
+      // 等编辑侧栏退回详情，再替换详情地址。
+      function leave() {
+        if (location.hash === address) location.replace('#projects')
+      }
+      if (history.state?.ospaPanel?.path === location.href) window.addEventListener('popstate', leave, { once: true })
+      else leave()
     }}>
       <ProjectForm project={editing} close={() => setEditing(undefined)} />
     </Notify.Provider>}
@@ -191,7 +202,7 @@ function ProjectPage({ id }: { id: string }) {
 function conclusion(items: Project[]) {
   if (!items.length) return '还没有项目'
   const now = today()
-  const due = items.filter(p => p.nextReview && p.nextReview <= now)
+  const due = items.filter(p => !ended(p) && p.nextReview && p.nextReview <= now)
   if (!due.length) return '没有到复盘日期的项目'
   return `「${due[0]!.title}」该复盘了` + (due.length > 1 ? `，共 ${due.length} 个` : '')
 }
@@ -200,10 +211,7 @@ function ProjectList() {
   const list = useLoad('GET /api/projects', { query: { owner: 'all' } })
   const [view, setView] = useState('进行中')
   const [limit, setLimit] = useState(100)
-  const items = list.data?.items.filter(p => {
-    const ended = p.lifecycle === 'done' || p.lifecycle === 'cancelled' || p.attention === 'archived'
-    return view === '全部' || (view === '已结束' ? ended : !ended)
-  })
+  const items = list.data?.items.filter(p => view === '全部' || ended(p) === (view === '已结束'))
   return <section className="goals-page">
     <PageTitle name="项目" state={list} conclusion={conclusion(items ?? [])}
       line="按轻重缓急排序，分数每天更新。到复盘日期会出现在今日。" />

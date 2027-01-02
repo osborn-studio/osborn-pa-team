@@ -166,6 +166,14 @@ function rowNames() {
   return screen.getAllByRole('listitem').map(row => within(row).getAllByRole('button')[0]!.textContent)
 }
 
+it.each(['member', 'manager'] as const)('我指派的任务为空时，提示如何在新建任务时指派同事（%s）', async role => {
+  fake({}, '#tasks', { ...me, role })
+  render(<App />)
+  await click('我指派的')
+  const title = await screen.findByText('你还没有指派过任务')
+  expect(title.parentElement?.textContent).toContain('在新建任务里把负责人改成同事，就会出现在这里。')
+})
+
 it('任务只统计当前范围，按日期和编号排序，完成的放最后，放弃的单列', async () => {
   const rows = [makeTask(10, { dueDate: date }), makeTask(9), makeTask(2, { dueDate: date }),
     makeTask(3, { dueDate: addDays(date, -1) }), makeTask(4, { dueDate: addDays(date, 1) })]
@@ -401,7 +409,7 @@ it('完成后按编号查目标，保留勾选和原分组，未完成任务仍�
   }, '#goals')
   render(<App />)
   fireEvent.click(await screen.findByRole('checkbox'))
-  await screen.findByRole('checkbox', { checked: true })
+  await screen.findByRole('checkbox', { name: '取消完成目标：' + goal.title, checked: true })
   expect(lookup).toHaveBeenCalledOnce()
   expect(screen.getByText(/还有 1 件任务没做完/)).toBeTruthy()
   expect(screen.getByRole('heading', { name: '没有进行中的目标' })).toBeTruthy()
@@ -545,7 +553,7 @@ it('改计划时间遇到冲突，使用较新版本覆盖，撤回时回到同�
   ])
 })
 
-it('保存期间焦点因勾选框停用而移走，确认完成后回到原勾选框', async () => {
+it('保存期间勾选框保持焦点，若失焦则确认完成后回到原勾选框', async () => {
   let finish!: () => void
   const done: Task = { ...task, status: 'done', version: 2, doneAt: now }
   fake({
@@ -557,7 +565,9 @@ it('保存期间焦点因勾选框停用而移走，确认完成后回到原勾�
   const check = await screen.findByRole('checkbox')
   check.focus()
   fireEvent.click(check)
-  expect(check.matches(':disabled')).toBe(true)
+  expect(check.matches(':disabled')).toBe(false)
+  expect(check.getAttribute('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(check)
   check.blur()
   await act(async () => finish())
   expect(document.activeElement).toBe(screen.getByRole('checkbox', { checked: true }))

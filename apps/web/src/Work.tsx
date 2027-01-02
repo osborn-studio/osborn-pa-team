@@ -175,12 +175,9 @@ function TaskRow({ task: t, view }: { task: Task, view: TaskView }) {
 }
 
 function NoTasks({ scope, status, reset }: { scope: Scope, status: TaskFilter, reset: () => void }) {
-  const me = useMe()
   if (scope === '已放弃') return <Empty><b>没有放弃的任务</b>放弃的任务会留在这里，随时可以恢复。</Empty>
   if (status !== 'open') return <Empty><b>没有符合条件的任务</b><button className="btn" onClick={reset}>看没做完的</button></Empty>
-  if (scope === '我指派的') return <Empty><b>你还没有指派过任务</b>
-    {me.role === 'manager' ? '在新建任务里把负责人改成同事，就会出现在这里。' : '只有负责人可以给同事指派任务。'}
-  </Empty>
+  if (scope === '我指派的') return <Empty><b>你还没有指派过任务</b>在新建任务里把负责人改成同事，就会出现在这里。</Empty>
   if (scope === '全部') return <Empty>没有你能看到的任务</Empty>
   return <Empty><b>没有你负责的任务</b>点上面的「新建任务」加一件。</Empty>
 }

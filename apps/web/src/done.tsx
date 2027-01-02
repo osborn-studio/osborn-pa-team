@@ -63,7 +63,12 @@ export function useLinked(blocks: readonly Block[], known: readonly Work[] = [])
         await Promise.resolve()
         for (const link of queue) {
           if (signal.aborted) return
-          const item = await readLink(link, signal).catch(() => undefined)
+          let item: Work | undefined
+          try {
+            item = await readLink(link, signal)
+          } catch (error) {
+            if (!(error instanceof RequestError && ['not_found', 'forbidden', 'unauthorized'].includes(error.detail.code))) continue
+          }
           if (!signal.aborted) setLoaded(old => ({ ...old, [link.id]: item }))
         }
       }
@@ -111,7 +116,7 @@ function notice(item: Visible, action: Action, alsoDone?: Work) {
   return name + '已完成'
 }
 
-function useChange(onClose?: () => void) {
+function useChange(onClose?: () => void, onSaved?: (item: Visible) => void) {
   const { save, busy, feedback } = useWrite(onClose)
   const notify = useContext(Notify)
   const doing = useRef(new Map<string, number>())
@@ -126,6 +131,7 @@ function useChange(onClose?: () => void) {
       : 'busyOnly' in target ? 'planned' : 'bucket' in target ? 'open'
       : action === 'reopen' && doing.current.get(id) === version ? 'doing' : 'todo'
     await save(route, { params, body: { version, status } }, undefined, (saved, replaced) => {
+      onSaved?.(saved)
       const before = replaced && ('busyOnly' in replaced || 'bucket' in replaced || 'assignee' in replaced)
         ? replaced.status ?? target.status : target.status
       if (before === 'doing' && saved.status === 'done') doing.current.set(id, saved.version)
@@ -150,8 +156,8 @@ export function useStatus(onClose?: () => void) {
   }
 }
 
-export function useDone(lookup: Lookup = {}) {
-  const { change, busy, feedback } = useChange()
+export function useDone(lookup: Lookup = {}, onSaved?: (item: Visible) => void) {
+  const { change, busy, feedback } = useChange(undefined, onSaved)
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
 
@@ -173,7 +179,10 @@ export function useDone(lookup: Lookup = {}) {
           if (error instanceof RequestError && ['not_found', 'forbidden'].includes(error.detail.code)) return
           throw error
         })
-        if (done && item?.status === 'done') return refresh()
+        if (done && item?.status === 'done') {
+          onSaved?.(item)
+          return refresh()
+        }
         if (item?.canEdit && item.status !== 'cancelled' && (done || item.status === 'done')) {
           return change(item, action, otherDone(item.id))
         }
@@ -191,18 +200,34 @@ export function useDone(lookup: Lookup = {}) {
 }
 
 export function DoneCheck({ target, lookup = {} }: { target: Target, lookup?: Lookup }) {
-  const { toggle, busy, feedback } = useDone(lookup)
+  const [next, setNext] = useState(false)
+  const [saved, setSaved] = useState<Visible>()
+  const { toggle, busy, feedback } = useDone(lookup, setSaved)
+  // 勾选安排时，写回的可能是关联任务或目标，安排自己的版本不会变。
+  const current = saved && (saved.id === target.id ? target : lookup[saved.id])
+  const waiting = !!saved && (current?.version ?? 0) < saved.version
+  useEffect(() => {
+    if (!saved) return
+    if (!waiting) return setSaved(undefined)
+    // 列表刷新失败会保留旧数据，勾选框收不到错误，超时后按最后读到的状态恢复操作。
+    const timer = setTimeout(() => setSaved(undefined), 10_000)
+    return () => clearTimeout(timer)
+  }, [saved, waiting])
+
   if (!editable(target) || target.status === 'cancelled') return null
   const done = isDone(target, lookup)
   if (done && 'busyOnly' in target && target.status !== 'done' &&
       !links(target).some(({ id }) => lookup[id]?.canEdit && lookup[id]?.status === 'done')) return null
+  const pending = busy || waiting
   const kind = 'busyOnly' in target ? '安排' : 'bucket' in target ? '目标' : ''
   return <>
     <label className="done-check" onClick={event => event.stopPropagation()}>
-      <input type="checkbox" checked={done} disabled={busy}
+      <input type="checkbox" checked={pending ? next : done} aria-disabled={pending}
         aria-label={(done ? '取消完成' : '完成') + kind + '：' + title(target)}
         onChange={event => {
           event.stopPropagation()
+          if (pending) return
+          setNext(event.currentTarget.checked)
           void toggle(target, event.currentTarget.checked)
         }} />
     </label>

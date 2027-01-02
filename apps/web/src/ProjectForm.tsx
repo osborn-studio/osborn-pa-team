@@ -58,7 +58,8 @@ export function ReviewButton({ project, withTitle }: { project: Project, withTit
       }, '复盘已保存')}>
       <b>{project.title}</b>
       <label>复盘结论<textarea name="conclusion" required maxLength={10000} placeholder="有什么进展？下一步做什么？" /></label>
-      <ReviewDate initial={project.reviewCadenceDays ? undefined : null} />
+      <ReviewDate initial={project.reviewCadenceDays ? undefined
+        : project.nextReview && project.nextReview > today() ? project.nextReview : null} />
       {project.reviewCadenceDays && <span className="meta">不选日期时，按 {project.reviewCadenceDays} 天的周期安排。</span>}
       <span className="meta">复盘和项目的可见范围相同，{audience[project.visibility]}。</span>
     </FormEditor>}
