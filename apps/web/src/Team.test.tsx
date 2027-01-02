@@ -5,8 +5,9 @@ import { App } from './App'
 import { addDays, monday, monthDay, period, today } from './dates'
 import { fake, list, me, now, other, self } from './fake'
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  if (history.state?.ospaPanel) await new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
   localStorage.clear()
   sessionStorage.clear()
   vi.useRealTimers()

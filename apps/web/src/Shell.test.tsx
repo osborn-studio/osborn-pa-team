@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs'
-import { StrictMode } from 'react'
+import { StrictMode, useLayoutEffect } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Goal } from '@ospa/contract'
 import { App } from './App'
 import { today } from './dates'
-import { fake, now, other, self } from './fake'
+import { fake, me, now, other, self } from './fake'
+import { Shell } from './Shell'
+import { Account } from './ui'
 
 afterEach(() => {
   history.replaceState(null, '', '/')
@@ -149,6 +151,20 @@ it('各页共享今日读取，加载、刷新失败和没有到期任务时不�
     expect(nav.getByRole('link', { name: '今日' }).textContent).toBe('今日')
   }
   expect(load).toHaveBeenCalledTimes(3)
+})
+
+it('顶栏刚挂载就能用 Ctrl + K 打开查找', async () => {
+  fake({}, '#more')
+  function FirstKey() {
+    // 在 Shell 完成布局、被动 effect 尚未执行时按键。
+    useLayoutEffect(() => {
+      const bar = screen.getByRole('banner', { name: 'Osborn PA' })
+      bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+    }, [])
+    return <Account.Provider value={me}><Shell me={me} /></Account.Provider>
+  }
+  await act(async () => { render(<FirstKey />) })
+  expect(screen.getByRole('dialog', { name: '查找' })).toBeTruthy()
 })
 
 it.each(['metaKey', 'ctrlKey'])('在输入框里按 %s + K 可以查找，已有对话框时不覆盖', async key => {

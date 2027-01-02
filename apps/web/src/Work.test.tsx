@@ -13,8 +13,9 @@ beforeEach(() => {
   vi.setSystemTime(new Date(now))
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  if (history.state?.ospaPanel) await new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
   localStorage.clear()
   sessionStorage.clear()
   vi.useRealTimers()

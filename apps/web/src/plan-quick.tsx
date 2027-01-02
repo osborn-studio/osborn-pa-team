@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Block, BlockWrite, FreeSlot, Task } from '@ospa/contract'
 import { message, refresh, removeBlock, request, RequestError } from './api'
 import { monthDay, planDay, range, shanghai, weekday } from './dates'
@@ -159,7 +159,7 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
     close()
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.isComposing || composing.current || document.querySelector('dialog[open]')) return
       event.preventDefault()

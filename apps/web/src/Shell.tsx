@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Id, Uuid, type Me } from '@ospa/contract'
 import { useLoad } from './api'
 import { Calendar } from './Calendar'
@@ -91,7 +91,7 @@ export function Shell({ me }: { me: Me }) {
   const due = !state.error && state.data?.dueTasks.length
   const role = me.role === 'manager' ? '负责人' : '成员'
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout>
     function navigate() {
       // Dialog may restore the current address later in the same hashchange.
