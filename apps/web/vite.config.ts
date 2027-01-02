@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   plugins: [react()],
+  build: { target: ['chrome87', 'safari15.4'] },
   server: {
     proxy: {
       '/api': 'http://localhost:3000',

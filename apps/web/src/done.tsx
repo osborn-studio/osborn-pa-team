@@ -12,7 +12,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { Block, Goal, Link, Task } from '@ospa/contract'
 import { message, refresh, request, RequestError } from './api'
-import { Notify, Status, useMe, useWrite, writeWithRetry } from './ui'
+import { Notify, rowError, Status, useMe, useWrite, writeWithRetry } from './ui'
 
 type Work = Task | Goal
 type Target = Work | Block
@@ -206,7 +206,7 @@ export function useDone(lookup: Lookup = {}, onSaved?: (item: Visible) => void) 
   }
 
   return { toggle, busy: busy || reading, feedback: error
-    ? <div role="alert"><Status kind="bad">{error}</Status></div> : feedback }
+    ? <div role="alert" ref={rowError}><Status kind="bad">{error}</Status></div> : feedback }
 }
 
 export function DoneCheck({ target, lookup = {} }: { target: Target, lookup?: Lookup }) {

@@ -251,6 +251,13 @@ function PlaceTask({ slot, scheduled, close }: { slot?: FreeSlot, scheduled: Set
   </Dialog>
 }
 
+function syncFailure(actions: HTMLDivElement | null) {
+  const entry = actions?.closest('.today-entry')
+  if (!entry) return
+  entry.setAttribute('data-sync-failed', '')
+  return () => entry.removeAttribute('data-sync-failed')
+}
+
 function TimeItem({ block, lookup, date, now, short, style }: {
   block: Block, lookup: Lookup, date: string, now: number, short?: boolean, style?: CSSProperties
 }) {
@@ -269,7 +276,7 @@ function TimeItem({ block, lookup, date, now, short, style }: {
   const source = !block.busyOnly && <span>{calendar ?? (block.task ? '任务' : block.goal ? '给目标留的时间' : '我排的')}</span>
   const state = done ? <Status kind="good">已完成</Status>
     : timed && <span className="today-status">{past ? '已结束' : current ? '进行中' : '还没开始'}</span>
-  const failure = timed && block.sync === 'failed' && <SyncFailure />
+  const failure = timed && block.sync === 'failed' && <SyncFailure ref={syncFailure} />
   const due = timed && task && !done && task.dueDate && task.dueDate <= date && <DueStatus item={task} />
   const visibility = timed && block.visibility === 'private' && <span>仅自己可见</span>
   const pending = timed && block.sync === 'pending' && <Status kind="note">{short ? '待同步' : '待同步到飞书'}</Status>
@@ -334,8 +341,9 @@ function TimeLine({ layout, lookup, slots, tasks, scheduled, now, mobile }: {
       short={Math.round(height * minute) < 45 * minute} style={box(top, height, lane, width)} />,
   }))
   const clock = (now - midnight) / minute
-  if (clock >= 0 && clock < 24 * 60) {
-    const offset = clock < start * 60 ? 'today-before' : clock > end * 60 ? 'today-after' : ''
+  const inDay = clock >= 0 && clock < 24 * 60
+  const offset = !inDay ? '' : clock < start * 60 ? 'today-before' : clock > end * 60 ? 'today-after' : ''
+  if (inDay) {
     rows.push({ top: clock, row: <li key="now" className={'today-now ' + offset}
       style={mobile || offset ? undefined : { top: position(clock) }}>
       <span><span className="sr">现在 </span>{time(now)}</span>
@@ -372,7 +380,7 @@ function TimeLine({ layout, lookup, slots, tasks, scheduled, now, mobile }: {
       {allDay.map(block => <TimeItem key={block.id} block={block} lookup={lookup} date={date} now={now} />)}
     </ol>}
     {!layout.active.length && !slots.length && <p className="meta">今天没有安排记录。</p>}
-    <div className="today-axis" style={mobile ? undefined : { height: 'calc(' + axisMinutes / 60 + ' * var(--today-hour))' }}>
+    <div className="today-axis" data-clock={offset} style={mobile ? undefined : { height: 'calc(' + axisMinutes / 60 + ' * var(--today-hour))' }}>
       {!mobile && ticks.map(n => <div className="today-tick" aria-hidden="true" key={n} style={{ top: position(n * 60) }}>
         <span>{n}:00</span>
       </div>)}

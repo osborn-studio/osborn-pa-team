@@ -19,7 +19,7 @@
   place-items: center;
   flex: none;
   width: calc(var(--os-s5) + var(--os-s1));
-  aspect-ratio: 1;
+  height: calc(var(--os-s5) + var(--os-s1));
   border-radius: 50%;
   font-size: var(--os-t-sm);
   font-weight: var(--os-w-medium);

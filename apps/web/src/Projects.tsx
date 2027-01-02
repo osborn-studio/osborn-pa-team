@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
 import { Uuid, type Person, type Project } from '@ospa/contract'
+import { listen } from './events'
 import { message, request, RequestError, useLoad } from './api'
 import { addDays, calendarDate, quadrants, shanghai, today } from './dates'
 import { Icon } from './icons'
@@ -40,7 +41,7 @@ function ReviewState({ project }: { project: Project }) {
 function ProjectRow({ project: p }: { project: Project }) {
   const me = useMe()
   return <li className="li">
-    <div className="bd">
+    <div className="bd" data-actions={p.canEdit}>
       <div className="t"><a href={'#projects/' + p.ref}>{p.title}</a></div>
       <div className="m">
         <ReviewState project={p} />
@@ -176,8 +177,8 @@ function ProjectPage({ id }: { id: string }) {
       } else setState(old => ({ data: old.data ?? undefined, error: message(error) }))
     })
     const refresh = () => setAttempt(n => n + 1)
-    window.addEventListener('data-changed', refresh, { signal })
-    document.addEventListener('visibilitychange', () => {
+    listen(window, 'data-changed', refresh, { signal })
+    listen(document, 'visibilitychange', () => {
       if (document.visibilityState === 'visible') refresh()
     }, { signal })
     return () => controller.abort()

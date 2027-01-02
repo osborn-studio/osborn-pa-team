@@ -87,7 +87,7 @@ export function Grid({ days, plan, scale }: { days: Day[], plan: Plan, scale: Sc
       </div>)}
     </>}
     {full && <>
-      <div className="plan-date">全天</div>
+      <div className="plan-date plan-all-label">全天</div>
       {days.map(day => <div key={day.date} className="plan-allday">
         {day.allDay.map(block => <Entry key={block.id} plan={plan} block={block} mode="all" date={day.date} />)}
       </div>)}

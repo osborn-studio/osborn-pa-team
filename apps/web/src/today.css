@@ -19,7 +19,7 @@
 .today-grid .li > .done-check { margin-inline: calc(-1 * var(--os-s3)) }
 .today-grid .li .who { min-height: 0; line-height: var(--os-lh) }
 .today-grid .li .text { padding-inline: 0; font-weight: var(--os-w-normal) }
-.today-grid .li:has([role=alert]) { flex-wrap: wrap }
+.today-grid .li[data-error], .today-grid .li[data-detail-error] { flex-wrap: wrap }
 .today-grid .li > [role=alert] { order: 1; flex-basis: 100%; max-width: 100% }
 .today-next ul + p { margin-top: var(--os-s2) }
 .today-next .empty a { min-height: var(--os-ctl-s) }
@@ -179,8 +179,8 @@
     border-top: 2px solid var(--os-action);
   }
   .today-now > span { position: absolute; right: 0; transform: translateY(-50%) }
-  .today-axis:has(.today-before) { margin-top: var(--os-s7) }
-  .today-axis:has(.today-after) { margin-bottom: var(--os-s7) }
+  .today-axis[data-clock=today-before] { margin-top: var(--os-s7) }
+  .today-axis[data-clock=today-after] { margin-bottom: var(--os-s7) }
   .today-before { bottom: calc(100% + var(--os-s6)) }
   .today-after { top: calc(100% + var(--os-s6)) }
   /* 信息按优先级逐项换行，只显示放得下的完整行。 */
@@ -194,13 +194,15 @@
       position: relative;
       column-gap: var(--os-s2);
       align-items: flex-start;
-      overflow: clip;
+      overflow: hidden;
       max-height: var(--today-limit, calc(var(--today-lines) * var(--today-row)));
-      max-height: var(--today-limit, min(3 * var(--today-row), round(down, 100%, var(--today-row))));
+      @supports (height: round(down, 100%, 1px)) {
+        max-height: var(--today-limit, min(3 * var(--today-row), round(down, 100%, var(--today-row))));
+      }
     }
     /* 勾选框只占首行，窄栏的第三行也能完整放下失败提示和重试。 */
     & .done-check { z-index: 1 }
-    & .done-check ~ .today-details:has(.actions > .bad) {
+    &[data-sync-failed] .done-check ~ .today-details {
       --today-indent: calc(var(--os-ctl) - var(--os-s3));
       margin-left: calc(-1 * var(--today-indent));
     }
@@ -218,8 +220,11 @@
       flex: none;
       max-width: 100%;
       max-height: var(--today-limit, var(--today-row));
-      overflow: clip;
+      overflow: hidden;
       line-height: var(--today-row);
+    }
+    @supports (overflow: clip) {
+      & .today-details, & .today-detail { overflow: clip }
     }
     /* 零宽占位让比整栏还宽的单项换到不可见的下一行，避免截字。 */
     & .today-detail::before { content: ""; height: var(--today-row) }
@@ -233,7 +238,7 @@
       white-space: nowrap;
     }
     /* 只把原有的失败图标固定在名称前，文字和重试仍在同一处。 */
-    & .today-details:has(.actions > .bad) .who {
+    &[data-sync-failed] .today-details .who {
       width: auto;
       padding-left: calc(var(--today-indent, 0px) + 15px + var(--os-s1));
     }
@@ -246,7 +251,7 @@
     &.today-short { --today-lines: 1 }
     &.today-short .today-main { display: flex; flex-wrap: wrap; max-width: 100%; gap: 0 var(--os-s1) }
     &.today-short .who { width: auto; flex: 1 1 var(--os-ctl) }
-    &.today-short:has(.actions > .bad) {
+    &.today-short[data-sync-failed] {
       padding-inline: var(--os-s2) var(--os-s1);
       gap: 0;
       & .done-check ~ .today-details { --today-indent: var(--os-s5) }
@@ -254,7 +259,7 @@
       & .who { flex-basis: calc(var(--today-indent, 0px) + var(--os-ctl-s)) }
     }
     /* 展开只向下露出余下的行，已显示的控件留在原位。 */
-    &:focus-within, &:has([role=alert]) {
+    &:focus-within, &[data-error], &[data-detail-error] {
       z-index: 1;
       min-height: max-content;
       --today-limit: none;
@@ -268,7 +273,7 @@
         --today-item-width: 100%;
       }
     }
-    &:has(> [role=alert]) { flex-wrap: wrap }
+    &[data-error] { flex-wrap: wrap }
     &:focus-within, &:focus-within :is(.today-details, .today-detail) { overflow: visible }
   }
   .today-axis .today-details { flex-basis: 45% }
@@ -283,8 +288,8 @@
   .today-heading { margin-bottom: var(--os-s4) }
   .today-grid { gap: var(--os-s3) }
   .today-grid .panel { padding: var(--os-s3) var(--os-s4) }
-  :is(.today-next .t, .today-first h2, .today-entry) .who { position: relative }
-  :is(.today-next .t, .today-first h2, .today-entry) .who::before {
+  .today-next .t .who, .today-first h2 .who, .today-entry .who { position: relative }
+  .today-next .t .who::before, .today-first h2 .who::before, .today-entry .who::before {
     content: "";
     position: absolute;
     inset-inline: 0;

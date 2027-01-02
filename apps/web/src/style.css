@@ -93,6 +93,18 @@ button.text {
   text-align: left;
   border-radius: var(--os-r-sm);
 }
+/* Chrome 87 的构建会为 :is 生成前缀，但无法保留 :where 的零优先级。 */
+@supports not selector(:where(*)) {
+  :is(.row, .li, td, .kr, .kids, .goal) :is(button.btn, .who) {
+    min-height: var(--os-ctl-s);
+    min-width: var(--os-ctl-s);
+  }
+  :is(.row, .li, td, .kr, .kids, .goal) button.btn {
+    padding-inline: var(--os-s3);
+    font-size: var(--os-t-sm);
+  }
+  :is(.two, .stack, .actions, .fields, .panel, .row, .kr, header, .end) > * { min-width: 0 }
+}
 :where(.row, .li, td, .kr, .kids, .goal) :is(button.btn, .who), .btn.small {
   min-height: var(--os-ctl-s);
   min-width: var(--os-ctl-s);
@@ -175,14 +187,23 @@ button.text {
 @media (hover: hover) {
   .chip:hover { background: var(--os-hover) }
 }
-.chip:has(:focus-visible) { outline: 3px solid var(--os-focus); outline-offset: 2px }
-.chip:has(:checked), .chip[aria-pressed=true] {
+label.chip { position: relative }
+.chip input:focus-visible ~ span::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--os-bw));
+  border-radius: var(--os-r-md);
+  outline: 3px solid var(--os-focus);
+  outline-offset: 2px;
+  pointer-events: none;
+}
+.chip[data-checked=true], .chip[aria-pressed=true] {
   background: var(--os-selected);
   border-color: var(--os-action);
   color: var(--os-action);
   font-weight: var(--os-w-bold);
 }
-.chip:has(:disabled) {
+fieldset:disabled label.chip {
   background: var(--os-sunken);
   border: var(--os-bw) dashed var(--os-line-control);
   color: var(--os-ink-3);
@@ -391,7 +412,7 @@ a.li, .li .t a { color: inherit; text-decoration: none }
 }
 .pg i, .slab .prog i { display: block; height: 100%; border-radius: inherit; background: var(--os-ink-2) }
 .slab { background: var(--os-slab); color: var(--os-on-slab); border-radius: var(--os-r-lg); padding: var(--os-s5) }
-.slab:not(.lite) .btn:where(:not(:disabled)) {
+.slab:not(.lite) .btn:not(:disabled) {
   background: none;
   color: var(--os-on-slab);
   border-color: var(--os-slab-line);
@@ -399,7 +420,7 @@ a.li, .li .t a { color: inherit; text-decoration: none }
 @media (hover: hover) {
   .slab:not(.lite) .btn:not(:disabled):hover { border-color: var(--os-on-slab) }
 }
-.slab:not(.lite) .btn:is(.primary, .pri):where(:not(:disabled)) {
+.slab:not(.lite) .btn:is(.primary, .pri):not(:disabled) {
   background: var(--os-on-slab);
   color: var(--os-slab);
   border-color: var(--os-on-slab);
@@ -451,10 +472,11 @@ td { height: var(--os-row) }
 }
 
 /* 对话框、侧栏、变化表 */
-body:has(dialog[open]) { overflow: hidden }
+html[data-dialog] body { overflow: hidden }
 dialog {
-  width: var(--os-dialog);
+  width: var(--dialog-width, var(--os-dialog));
   max-width: calc(100% - 2 * var(--os-s4));
+  max-height: 90vh;
   max-height: 90dvh;
   margin: auto;
   padding: 0 var(--os-s5) var(--os-s5);
@@ -467,26 +489,28 @@ dialog {
   scroll-padding-block: calc(var(--os-bar) + var(--os-s5));
 }
 dialog::backdrop { background: var(--os-scrim) }
-dialog:has(footer) { padding-bottom: 0 }
-dialog:where(:has(.pair, .chg)) { width: calc(1.5 * var(--os-aside)) }
+dialog[data-footer] { padding-bottom: 0 }
+dialog[data-wide] { --dialog-width: calc(1.5 * var(--os-aside)) }
 dialog.side {
   inset: 0 0 0 auto;
   margin: 0;
   width: var(--os-panel);
   max-width: 100%;
+  height: 100vh;
   height: 100dvh;
+  max-height: 100vh;
   max-height: 100dvh;
   overflow-y: auto;
   border: 0;
   border-radius: 0;
 }
-dialog.side:not(:has(footer)) { padding-bottom: env(safe-area-inset-bottom, 0px) }
+dialog.side:not([data-footer]) { padding-bottom: env(safe-area-inset-bottom, 0px) }
 dialog.side[open], dialog.side > form {
   display: flex;
   flex-direction: column;
 }
 dialog.side > * { flex: none }
-dialog.side:has(> form > .fields) { overflow: hidden }
+dialog.side[data-fields] { overflow: hidden }
 dialog.side > form {
   flex: 1;
   min-height: 0;
@@ -534,7 +558,7 @@ dialog > .actions { margin-top: var(--os-s4) }
 .chg th:first-child { width: 25% }
 .chg td { white-space: pre-wrap; color: var(--os-ink-2) }
 .chg td:last-child { font-weight: var(--os-w-bold); color: var(--os-ink) }
-@media (width > 760px) {
+@media (min-width: 760.01px) {
   dialog.side { padding-right: max(var(--os-s5), env(safe-area-inset-right, 0px)) }
   dialog.side > header { padding-top: max(var(--os-s3), env(safe-area-inset-top, 0px)) }
   dialog.side footer { padding-bottom: max(var(--os-s3), env(safe-area-inset-bottom, 0px)) }
@@ -544,6 +568,7 @@ dialog > .actions { margin-top: var(--os-s4) }
     inset: auto 0 0;
     width: 100%;
     max-width: 100%;
+    max-height: 88vh;
     max-height: 88dvh;
     margin: 0;
     padding-left: max(var(--os-s4), env(safe-area-inset-left, 0px));
@@ -552,7 +577,13 @@ dialog > .actions { margin-top: var(--os-s4) }
     border: 0;
     border-radius: var(--os-r-lg) var(--os-r-lg) 0 0;
   }
-  dialog.side { inset: 0; width: 100%; max-height: 100dvh; border-radius: 0 }
+  dialog.side {
+    inset: 0;
+    width: 100%;
+    max-height: 100vh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
   dialog.side > header {
     padding-top: calc(var(--os-s2) + env(safe-area-inset-top));
     gap: var(--os-s2);
@@ -644,4 +675,5 @@ aside.note h2 { color: var(--os-ink) }
   cursor: not-allowed;
 }
 :root :is(button.btn, button)[aria-busy=true] { cursor: wait }
-:root :is(input, select, textarea):enabled:is(:user-invalid, [aria-invalid=true]) { border: 2px solid var(--os-bad) }
+:root :is(input, select, textarea):enabled[aria-invalid=true] { border: 2px solid var(--os-bad) }
+:root :is(input, select, textarea):enabled:user-invalid { border: 2px solid var(--os-bad) }

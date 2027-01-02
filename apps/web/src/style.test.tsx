@@ -24,15 +24,15 @@ it.each([
   style.textContent = ['tokens', 'style', 'shell', 'plan', 'close', 'settings']
     .map(name => readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8')).join('\n')
     .replace(/env\(safe-area-inset-(\w+)(?:, 0px)?\)/g, (_, side: keyof typeof insets) => insets[side] + 'px')
-  const active = ['(max-width: 1180px)', mobile ? '(max-width: 760px)' : '(width > 760px)']
-  if (!mobile) active.push('(760px < width < 1024px)')
+  const active = ['(max-width: 1180px)', mobile ? '(max-width: 760px)' : '(min-width: 760.01px)']
+  if (!mobile) active.push('(min-width: 760.01px) and (max-width: 1023.99px)')
   for (const rule of style.sheet!.cssRules) {
     if (rule instanceof CSSMediaRule) rule.media.mediaText = active.includes(rule.conditionText) ? 'screen' : 'print'
   }
   render(<>
     <header className="shell-top"><button className="shell-find">查找</button></header>
     <main className="shell-main" /><main className="set-approval" />
-    <dialog open className="side"><header /><footer /></dialog><nav className="shell-nav" />
+    <dialog open className="side" data-footer=""><header /><footer /></dialog><nav className="shell-nav" />
     <dialog open className="side"><header /></dialog>
     <div className="close-stick" /><div className="plan-pool" />
     <div className="toast" /><div className="plan-save" />
@@ -48,8 +48,8 @@ it.each([
   expect(css('.shell-top').height).toBe('88px')
   expect(css('dialog.side > header').paddingTop).toBe(mobile ? '40px' : '32px')
   expect(css('dialog.side footer').paddingBottom).toBe(mobile ? '33px' : '21px')
-  expect(css('dialog.side:has(footer)').paddingBottom).toBe('0px')
-  expect(css('dialog.side:not(:has(footer))').paddingBottom).toBe('21px')
+  expect(css('dialog.side[data-footer]').paddingBottom).toBe('0px')
+  expect(css('dialog.side:not([data-footer])').paddingBottom).toBe('21px')
   if (mobile) {
     padding('dialog.side', 16)
     padding('.shell-nav', 0)

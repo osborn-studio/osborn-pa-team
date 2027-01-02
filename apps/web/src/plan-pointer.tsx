@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Press, type RefObject } from 'react'
 import type { Block } from '@ospa/contract'
+import { listen } from './events'
 import { addDays, hours, monthDay, planDay, range, shanghai } from './dates'
 import type { Lookup } from './done'
 import { dayAt, dragSlot, edgeSpeed, gridTime, inside, monthSlot, noSlotToday, overlap, sameSlot, type Source, type Target } from './drag'
@@ -236,21 +237,21 @@ export function usePointer(options: Options) {
     }
 
     const capture = { capture: true, signal }
-    window.addEventListener('pointerdown', event => {
+    listen(window, 'pointerdown', event => {
       ignoreClickUntil = 0
       second = !!gesture.current && gesture.current.id !== event.pointerId
       if (second) finish()
     }, capture)
-    window.addEventListener('pointermove', move, capture)
-    window.addEventListener('scroll', () => aim(), capture)
-    window.addEventListener('pointerup', event => {
+    listen(window, 'pointermove', move, capture)
+    listen(window, 'scroll', () => aim(), capture)
+    listen(window, 'pointerup', event => {
       if (event.pointerId !== gesture.current?.id) return
       if (gesture.current.lifted) move(event)
       finish(true)
     }, capture)
-    window.addEventListener('pointercancel', () => finish(), capture)
-    window.addEventListener('blur', () => finish(), { signal })
-    window.addEventListener('keydown', event => {
+    listen(window, 'pointercancel', () => finish(), capture)
+    listen(window, 'blur', () => finish(), { signal })
+    listen(window, 'keydown', event => {
       ignoreClickUntil = 0
       if (event.key === 'Escape' && gesture.current?.lifted) {
         event.stopImmediatePropagation()
@@ -258,7 +259,7 @@ export function usePointer(options: Options) {
         finish()
       }
     }, capture)
-    window.addEventListener('click', event => {
+    listen(window, 'click', event => {
       if (Date.now() >= ignoreClickUntil) return
       ignoreClickUntil = 0
       if (!event.detail && origin && event.target instanceof Element &&
@@ -266,15 +267,15 @@ export function usePointer(options: Options) {
       event.stopImmediatePropagation()
       event.preventDefault()
     }, capture)
-    document.addEventListener('contextmenu', event => {
+    listen(document, 'contextmenu', event => {
       if (event.target instanceof Element && latest.current.root.current?.contains(event.target)
         && event.target.closest('[data-plan-drag]')) event.preventDefault()
     }, capture)
-    document.addEventListener('touchstart', event => {
+    listen(document, 'touchstart', event => {
       if (event.touches.length > 1) finish()
     }, { ...capture, passive: true })
     // iOS decides at touchstart whether scrolling may be stopped later.
-    document.addEventListener('touchmove', event => {
+    listen(document, 'touchmove', event => {
       const g = gesture.current
       if (!g) return
       if (g.lifted && event.cancelable) event.preventDefault()

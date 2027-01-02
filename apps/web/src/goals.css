@@ -36,7 +36,7 @@
   border-style: dashed;
   cursor: wait;
 }
-.goals-list .li:has(> [role=alert]) { flex-wrap: wrap }
+.goals-list .li[data-error] { flex-wrap: wrap }
 .goals-list .li > [role=alert] { order: 1; flex-basis: 100% }
 .goals-foot, .goals-more, .goals-compact > p + .stack { margin-top: var(--os-s4) }
 .goals-time {
@@ -116,7 +116,7 @@
   .goals-filters .seg button { flex: 1 0 auto; padding-inline: var(--os-s1) }
   .goals-list > .li { flex-wrap: wrap }
   .goals-list > .li > .done-check { margin-inline-end: calc(-1 * var(--os-s2)) }
-  .goals-list > .li:has(> .acts) > .bd { flex-basis: 33.333% }
+  .goals-list > .li > .bd[data-actions=true] { flex-basis: 33.333% }
   .goals-list > .li > .acts { margin-left: auto; max-width: 100% }
   .goals-list .m button.text, .goals-list .t :is(.who, a) { min-width: var(--os-ctl) }
   .goals-time { padding: 0; border: 0 }

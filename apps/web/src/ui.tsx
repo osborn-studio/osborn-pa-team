@@ -11,6 +11,29 @@ import { Icon } from './icons'
 export const Account = createContext<Me | null>(null)
 export const useMe = () => useContext(Account)!
 
+// 弹窗可以叠加，页内和弹窗内也可能同时有提示。最后一个卸载时再撤销样式。
+export function usePageFlag(name: string, active = true) {
+  useLayoutEffect(() => {
+    if (!active) return
+    const root = document.documentElement
+    const attr = 'data-' + name
+    root.setAttribute(attr, String(Number(root.getAttribute(attr)) + 1))
+    return () => {
+      const left = Number(root.getAttribute(attr)) - 1
+      if (left > 0) root.setAttribute(attr, String(left))
+      else root.removeAttribute(attr)
+    }
+  }, [name, active])
+}
+
+export function rowError(alert: HTMLDivElement | null) {
+  const row = alert?.closest('.li, .plan-entry, .today-entry')
+  if (!row) return
+  const attr = row === alert?.parentElement ? 'data-error' : 'data-detail-error'
+  row.setAttribute(attr, '')
+  return () => row.removeAttribute(attr)
+}
+
 export function useMobile() {
   const [query] = useState(() => globalThis.matchMedia?.('(max-width:760px)'))
   const [mobile, setMobile] = useState(query?.matches ?? false)
@@ -60,6 +83,7 @@ export function useNotice() {
 function Toast({ notice, setNotice }: {
   notice: Notice, setNotice: React.Dispatch<React.SetStateAction<Notice | undefined>>
 }) {
+  usePageFlag('toast')
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const toast = useRef<HTMLDivElement>(null)
@@ -138,7 +162,7 @@ export function Reading() {
 export function Load({ state, what = '内容' }: {
   state: { data?: unknown, error: string, retry: () => void }, what?: string
 }) {
-  if (state.error) return <div className="actions" role="alert">
+  if (state.error) return <div className="actions" role="alert" ref={rowError}>
     <Status kind="bad">没有读到{what}</Status>
     <span>{state.error}</span>
     <button type="button" className="btn" onClick={state.retry}>重新读取</button>
@@ -170,11 +194,11 @@ export function Chips<T extends string | number>({ label, options, value, onChan
   return <div role="group" aria-labelledby={id}>
     <div id={id} className={hideLabel ? 'sr' : 'chip-label'}>{label}</div>
     <div className="chips">{options.map(option =>
-      <label key={option.value} className="chip">
+      <label key={option.value} className="chip" data-checked={option.value === value}>
         <input type="radio" className="sr" name={id} value={option.value} checked={option.value === value}
           tabIndex={option === tabStop ? 0 : -1} onChange={() => onChange(option.value)} />
         {option.value === value && <Icon name="good" />}
-        {option.label}
+        <span>{option.label}</span>
       </label>
     )}</div>
   </div>
@@ -214,6 +238,10 @@ function dialogControls(dialog: HTMLDialogElement) {
   return Array.from(controls).filter(control =>
     !control.matches(':disabled, [tabindex="-1"]') && !control.closest('[hidden], [inert]') &&
     (control.tagName === 'SUMMARY' || !control.closest('details:not([open])')))
+}
+
+function topDialog() {
+  return Array.from(document.querySelectorAll('dialog[open]')).at(-1)
 }
 
 // history.back() completes asynchronously. A second panel may open before its popstate.
@@ -268,6 +296,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, 
   closeOnBackdrop?: boolean
   question?: { action: string, cancel: string, text: ReactNode }
 }) {
+  usePageFlag('dialog')
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const composing = useRef(false)
@@ -310,7 +339,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, 
     })
   })
   const browserBack = useEffectEvent((stay: () => void) => {
-    const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    const top = topDialog()
     if (top !== ref.current) {
       stay()
       top?.dispatchEvent(new Event('cancel', { cancelable: true }))
@@ -331,7 +360,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, 
     function follow(event: MouseEvent) {
       if (!hasChanges()) return
       const link = pageLink(event)
-      if (!link || dialog !== Array.from(document.querySelectorAll('dialog[open]')).at(-1)) return
+      if (!link || dialog !== topDialog()) return
       // Ask before the link adds a history entry or its handler closes this dialog.
       event.preventDefault()
       event.stopPropagation()
@@ -346,7 +375,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, 
       // Back can skip the page under a panel. Leave the reached entry intact.
       history.pushState(page, '', path)
       if (panel) panel.push()
-      if (dialog !== Array.from(document.querySelectorAll('dialog[open]')).at(-1)) return
+      if (dialog !== topDialog()) return
       confirmNavigation(() => history.go(panel ? -2 : -1))
     }
     window.addEventListener('beforeunload', warn)
@@ -362,16 +391,35 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, 
   useLayoutEffect(() => {
     const dialog = ref.current!
     const previous = document.activeElement
+    // 内容可能在读取完成后才从占位文字换成表单。
+    function layout() {
+      dialog.toggleAttribute('data-footer', !!dialog.querySelector('footer'))
+      dialog.toggleAttribute('data-wide', !!dialog.querySelector('.pair, .chg'))
+      dialog.toggleAttribute('data-fields', !!dialog.querySelector(':scope > form > .fields'))
+    }
+    layout()
+    const observer = new MutationObserver(layout)
+    observer.observe(dialog, { childList: true, subtree: true })
+    // 正在保存的按钮被禁用时，焦点可能已退回 body，弹窗自身收不到 Tab。
+    function guardTab(event: KeyboardEvent) {
+      if (event.key !== 'Tab' || dialog.contains(event.target as Node) || dialog !== topDialog()) return
+      event.preventDefault()
+      event.stopPropagation()
+      dialogControls(dialog).at(event.shiftKey ? -1 : 0)?.focus()
+    }
+    if (!('inert' in HTMLElement.prototype)) document.addEventListener('keydown', guardTab, true)
     if (dialog.showModal) dialog.showModal()
     else dialog.open = true
     const controls = dialogControls(dialog)
     const body = controls.filter(control => !control.closest('dialog > header'))
     const field = side && body.find(control => control.matches(
-      'textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password])',
+      'textarea, input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url], input[type=tel], input[type=password]',
     ))
     const initial = field || body[0] || controls[0]
     initial?.focus()
     return () => {
+      observer.disconnect()
+      document.removeEventListener('keydown', guardTab, true)
       if (dialog.close) dialog.close()
       else dialog.dispatchEvent(new Event('close'))
       if (previous instanceof HTMLElement && previous.isConnected &&
@@ -531,7 +579,7 @@ export function useWrite(onClose?: () => void, form?: React.RefObject<HTMLFormEl
   }
 
   const feedback = <>
-    {error && <div id={errorId} role="alert"><Status kind="bad">{error.text}</Status></div>}
+    {error && <div id={errorId} role="alert" ref={rowError}><Status kind="bad">{error.text}</Status></div>}
     {conflict && <Dialog title="保存冲突" onClose={conflict.cancel}><Conflict {...conflict} /></Dialog>}
   </>
   return { save, busy: !!pending, removing: !!pending?.startsWith('DELETE '), feedback }

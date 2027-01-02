@@ -1,5 +1,5 @@
 :root { --shell-tabs: 0px }
-html:has(.shell-top) {
+html[data-shell] {
   scroll-padding-top: calc(var(--os-bar) + var(--os-s4) + env(safe-area-inset-top, 0px));
   scroll-padding-bottom: max(calc(var(--shell-tabs) + var(--os-s5)), env(safe-area-inset-bottom, 0px));
 }
@@ -64,7 +64,7 @@ main:where(:not(.shell-main)) { padding-top: max(var(--os-s5), env(safe-area-ins
   place-items: center;
   flex: none;
   width: calc(var(--os-s5) + var(--os-s1));
-  aspect-ratio: 1;
+  height: calc(var(--os-s5) + var(--os-s1));
   line-height: 1;
   font-weight: var(--os-w-bold);
 }
@@ -149,7 +149,7 @@ main:where(:not(.shell-main)) { padding-top: max(var(--os-s5), env(safe-area-ins
   .shell-nav { margin: 0 }
   .shell-nav a { padding-inline: var(--os-s2) }
 }
-@media (760px < width < 1024px) {
+@media (min-width: 760.01px) and (max-width: 1023.99px) {
   .shell-role, .shell-find kbd { display: none }
   .shell-find {
     min-width: max(var(--os-ctl), 2 * var(--os-s7) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
@@ -197,5 +197,5 @@ main:where(:not(.shell-main)) { padding-top: max(var(--os-s5), env(safe-area-ins
   .shell-nav a[aria-current] { border-top-color: var(--os-ink) }
   .shell-count { color: inherit; font-weight: inherit; margin-left: var(--os-s1) }
   .shell-main { padding-block: var(--os-s4) calc(var(--shell-tabs) + var(--os-s5)) }
-  body:has(.toast) .shell-main { padding-bottom: calc(var(--shell-tabs) + var(--os-row) + var(--os-s7)) }
+  html[data-toast] .shell-main { padding-bottom: calc(var(--shell-tabs) + var(--os-row) + var(--os-s7)) }
 }
