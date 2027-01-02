@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { App, AppKey } from '@ospa/contract'
 import { useLoad } from './api'
 import { shanghai } from './dates'
-import { Dialog, Editor, Empty, Load, Segments, useWrite } from './ui'
+import { Dialog, Editor, Empty, Load, SaveButton, Segments, Status, useQuestion, useWrite } from './ui'
 
 const access = { read: '只读', write: '可读写' }
 const scope = { member: '全公司可见的内容', manager: '负责人能看到的内容' }
@@ -34,6 +34,7 @@ function NewApp({ close, created }: { close: () => void, created: (key: AppKey) 
 }
 
 function KeyDialog({ issued, close }: { issued: AppKey, close: () => void }) {
+  const { ask, question } = useQuestion()
   const [status, setStatus] = useState<'ready' | 'copied' | 'failed'>('ready')
   async function copy() {
     try {
@@ -44,31 +45,34 @@ function KeyDialog({ issued, close }: { issued: AppKey, close: () => void }) {
     }
   }
   return <Dialog title="对接密钥" closeOnBackdrop onClose={() => {
-    if (status === 'copied' || confirm('还没有复制密钥，关闭后无法再次查看。确定关闭吗？')) close()
+    if (status === 'copied') close()
+    else ask('仍然关闭', '继续查看', '还没有复制密钥，关闭后无法再次查看。', close)
   }}>
     <p>{issued.app.name}</p>
     <label>密钥<textarea readOnly rows={2} autoComplete="off" spellCheck={false}
       value={issued.token} onFocus={event => event.currentTarget.select()} /></label>
     <p>关闭后无法再次查看。</p>
     <footer>
-      {status === 'failed' && <div className="late" role="alert">复制失败，请选中密钥手动复制。</div>}
+      {status === 'failed' && <div role="alert"><Status kind="bad">复制失败，请选中密钥手动复制。</Status></div>}
       <div className="actions">
         <button className="btn primary" aria-live="polite" onClick={copy}>{status === 'copied' ? '已复制' : '复制密钥'}</button>
       </div>
     </footer>
+    {question}
   </Dialog>
 }
 
 function AppInfo({ app }: { app: App }) {
   const remaining = Date.parse(app.expiresAt) - Date.now()
+  const expiry = shanghai(app.expiresAt).slice(0, 10) + (remaining <= 0 ? ' 已到期' : ' 到期')
   return <div className="grow">
     {app.name}{!app.active && <span className="tag">已停用</span>}
     <div className="meta">{access[app.access]} · {scope[app.role]}</div>
     <div className="meta">
       {app.lastUsedAt ? '上次使用 ' + shanghai(app.lastUsedAt).replace('T', ' ') : '尚未使用'} · {' '}
-      <span className={remaining <= 30 * 86_400_000 ? 'late' : ''}>
-        {shanghai(app.expiresAt).slice(0, 10)}{remaining <= 0 ? ' 已到期' : ' 到期'}
-      </span>
+      {remaining <= 30 * 86_400_000
+        ? <Status kind={remaining <= 0 ? 'bad' : 'warn'}><span className="late">{expiry}</span></Status>
+        : <span>{expiry}</span>}
     </div>
   </div>
 }
@@ -77,37 +81,48 @@ export function Apps({ onChange }: { onChange: () => void }) {
   const apps = useLoad('GET /api/apps')
   const [creating, setCreating] = useState(false)
   const [issued, setIssued] = useState<AppKey>()
+  const [pending, setPending] = useState<{ id: string, action: 'renew' | 'toggle' }>()
+  const { ask, question } = useQuestion()
   const { busy, save, feedback } = useWrite()
   function showKey(key: AppKey) {
     setIssued(key)
     onChange()
   }
   function renew(app: App) {
-    if (!confirm('重新生成「' + app.name + '」的密钥吗？旧密钥会立刻失效，正在使用它的产品需要换上新密钥。')) return
-    return save('POST /api/apps/:id/key', { params: { id: app.id } }, '密钥已重新生成', showKey)
+    ask('重新生成密钥', '先不生成', '「' + app.name + '」的旧密钥会立刻失效，正在使用它的产品需要换上新密钥。', () => {
+      setPending({ id: app.id, action: 'renew' })
+      return save('POST /api/apps/:id/key', { params: { id: app.id } }, '密钥已重新生成', showKey)
+    })
   }
   function toggle(app: App) {
-    if (app.active && !confirm('停用「' + app.name + '」吗？停用后，这个产品将立即失去访问权限。')) return
-    return save('PATCH /api/apps/:id', {
-      params: { id: app.id }, body: { active: !app.active },
-    }, app.active ? '对接已停用' : '对接已启用', onChange)
+    function update() {
+      setPending({ id: app.id, action: 'toggle' })
+      return save('PATCH /api/apps/:id', {
+        params: { id: app.id }, body: { active: !app.active },
+      }, app.active ? '对接已停用' : '对接已启用', onChange)
+    }
+    if (app.active) ask('停用对接', '先不停用', '停用后，「' + app.name + '」将立即失去访问权限。', update)
+    else void update()
   }
   return <section className="panel integrations">
     <header>
       <h3>对接其他产品</h3>
       <button className="btn primary" disabled={busy} onClick={() => setCreating(true)}>新建对接</button>
     </header>
-    <Load state={apps} />
+    <Load state={apps} what="对接列表" />
     {apps.data?.length === 0 && <Empty>还没有对接其他产品。</Empty>}
     {apps.data?.map(app => <div className="row wrap" key={app.id} role="group" aria-label={app.name}>
       <AppInfo app={app} />
       <div className="actions">
-        <button className="btn" disabled={busy} onClick={() => renew(app)}>重新生成密钥</button>
-        <button className="btn" disabled={busy} onClick={() => toggle(app)}>{app.active ? '停用' : '启用'}</button>
+        <SaveButton className="btn" disabled={busy} busy={busy && pending?.id === app.id && pending.action === 'renew'}
+          busyText="正在生成" onClick={() => renew(app)}>重新生成密钥</SaveButton>
+        <SaveButton className="btn" disabled={busy} busy={busy && pending?.id === app.id && pending.action === 'toggle'}
+          onClick={() => toggle(app)}>{app.active ? '停用' : '启用'}</SaveButton>
       </div>
     </div>)}
     {busy && <p className="meta" role="status">更新中…</p>}
     {feedback}
+    {question}
     <a href="/api/guide">对接说明</a>
     <pre>{location.origin}/api/guide</pre>
     <p className="meta">把这个地址发给开发的同事或 AI 工具</p>

@@ -10,7 +10,7 @@ type Result<R extends Route> = Endpoints[R]['response']
 
 export class RequestError extends Error {
   constructor(readonly detail: ApiError['error']) {
-    super([detail.message, ...Object.values(detail.fields ?? {}).flat()].join(' '))
+    super([...new Set([detail.message, ...Object.values(detail.fields ?? {}).flat()])].join(' '))
   }
 }
 export function message(error: unknown) {
@@ -148,5 +148,13 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll =
     }
   }, [route, key, tick, poll])
 
-  return { data: key === state.key ? state.data : undefined, error: key === state.key ? state.error ?? '' : '', retry }
+  return {
+    data: key === state.key ? state.data : undefined,
+    error: key === state.key ? state.error ?? '' : '',
+    retry: () => {
+      // A failed refresh may have left stale data. Keep actions gated until it succeeds.
+      setState(old => old.data === undefined ? { key } : old)
+      retry()
+    },
+  }
 }

@@ -1,0 +1,52 @@
+/* OS 系列统一变量。产品代码只准引用这里的名字，不准写死数值。 */
+:root{
+  /* 底与面 */
+  --os-bg:#F3F5F8; --os-surface:#FFFFFF; --os-sunken:#F7F8FA; --os-hover:#EAEDF2; --os-selected:#EEF3FE;
+  /* 线 */
+  --os-line:#D5DAE1; --os-line-control:#6B7482;
+  /* 字 */
+  --os-ink:#14181F; --os-ink-2:#4A5361; --os-ink-3:#5A6373;
+  /* 当前、选中、主按钮：三个系统永远相同 */
+  --os-action:#1B4FD8; --os-action-hover:#153FAF; --os-on-action:#FFFFFF;
+  /* 「先做这件」蓝块，一页只有一处 */
+  --os-slab:#1B4FD8; --os-on-slab:#FFFFFF; --os-on-slab-2:#E3EAFC; --os-slab-line:#A9BDF3;
+  /* 状态：颜色＋图形＋文字三者同时出现 */
+  --os-bad:#A6280F; --os-bad-soft:#FDF0ED; --os-warn:#7A4A00; --os-warn-soft:#FFF6E5;
+  --os-good:#4A5361; --os-good-soft:#EAEDF2; --os-note:#4A5361; --os-note-soft:#EAEDF2;
+  --os-agent:#4A5361; --os-agent-soft:#F7F8FA;
+  --os-toast:#14181F; --os-on-toast:#FFFFFF; --os-toast-line:#8A94A4;
+  --os-focus:#0B3BB0; --os-scrim:rgba(13,22,18,.46);
+  /* 系统印章：三个系统同一颜色，靠字和名称区分，蓝色只留给当前、选中和主按钮 */
+  --os-sys-pa:#14181F; --os-on-sys:#FFFFFF;
+  /* 字体 */
+  --os-font:system-ui,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --os-t-xs:13px; --os-t-sm:14px; --os-t-md:15px; --os-t-lg:18px; --os-t-xl:24px; --os-t-2xl:32px;
+  --os-lh-tight:1.3; --os-lh:1.55; --os-w-normal:400; --os-w-medium:500; --os-w-bold:700;
+  /* 间距 */
+  --os-s1:4px; --os-s2:8px; --os-s3:12px; --os-s4:16px; --os-s5:24px; --os-s6:32px; --os-s7:48px;
+  /* 圆角、边框、层 */
+  --os-r-sm:4px; --os-r-md:8px; --os-r-lg:10px; --os-bw:1px;
+  --os-shadow:0 12px 40px rgba(13,22,18,.2);
+  /* 尺寸 */
+  --os-ctl:44px; --os-ctl-s:36px; --os-row:56px; --os-aside:380px; --os-panel:480px; --os-dialog:440px; --os-bar:56px;
+  --os-fast:120ms; --os-slow:200ms;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --os-bg:#0F1217; --os-surface:#181C23; --os-sunken:#1F242D; --os-hover:#282E39; --os-selected:#1E2B4D;
+  --os-line:#343B47; --os-line-control:#8A94A4;
+  --os-ink:#EEF1F5; --os-ink-2:#BCC4D0; --os-ink-3:#A3ACBA;
+  --os-action:#8FB0FF; --os-action-hover:#B3C9FF; --os-on-action:#0F1726;
+  --os-slab:#24489F; --os-on-slab:#FFFFFF; --os-on-slab-2:#DCE5FB; --os-slab-line:#8AA5E6;
+  --os-bad:#FF9F8A; --os-bad-soft:#3A1F19; --os-warn:#F0BE6A; --os-warn-soft:#352812;
+  --os-good:#BCC4D0; --os-good-soft:#282E39; --os-note:#BCC4D0; --os-note-soft:#282E39;
+  --os-agent:#BCC4D0; --os-agent-soft:#1F242D;
+  --os-toast:#EEF1F5; --os-on-toast:#14181F; --os-toast-line:#6B7482;
+  --os-focus:#8FB0FF; --os-scrim:rgba(0,0,0,.62);
+  --os-sys-pa:#EEF1F5; --os-on-sys:#14181F;
+  --os-shadow:0 12px 40px rgba(0,0,0,.6);
+  color-scheme:dark;
+}}
+/* 手机：控件变大，字号只动正文和输入 */
+@media (max-width:760px){:root{--os-ctl:44px;--os-ctl-s:44px;--os-row:60px;--os-t-md:16px;--os-t-2xl:26px;--os-t-xl:22px}}
+@media (prefers-reduced-motion:reduce){:root{--os-fast:0ms;--os-slow:0ms}}

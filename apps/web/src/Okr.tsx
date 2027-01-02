@@ -5,7 +5,8 @@ import {
 } from '@ospa/contract'
 import { useLoad } from './api'
 import { dateLabel, period, shanghai, today } from './dates'
-import { Dialog, Editor, Empty, Load, PersonPicker, Segments, useMe, VisibilityPicker } from './ui'
+import { Icon } from './icons'
+import { Dialog, Editor, Empty, Load, PersonPicker, Segments, Status, useMe, VisibilityPicker } from './ui'
 import { GoalButton, TaskButton } from './Work'
 
 const visibilityText = { private: '仅自己可见', managers: '上级可见', org: '全公司可见', project: '项目可见' }
@@ -49,6 +50,7 @@ function ObjectiveForm({ initial, cycle, close, onSaved }: {
   const choices = alignment.data?.items.filter(o => o.id !== initial?.id).flatMap(o => [o, ...o.keyResults]) ?? []
   const current = initial?.parent
   return <Editor title={initial ? '编辑 OKR' : '新建 OKR'} onClose={close}
+    deleteLabel="删除 OKR"
     onDelete={initial && (save => save('DELETE /api/objectives/:id', {
       params: { id: initial.id }, query: { version: initial.version },
     }, 'OKR 已删除'))}
@@ -79,7 +81,7 @@ function ObjectiveForm({ initial, cycle, close, onSaved }: {
       {current && !choices.some(c => c.id === current.id) && <option value={current.id}>{current.title}</option>}
       {choices.map(item => <option key={item.id} value={item.id}>{item.ref} · {item.title}</option>)}
     </select></label>
-    <Load state={alignment} />
+    <Load state={alignment} what="上级目标和关键结果" />
     <label>备注<textarea name="note" maxLength={10000} defaultValue={initial?.note} /></label>
     <VisibilityPicker value={visibility} onChange={setVisibility} person={owner} project={initial?.visibility === 'project'}
       privateAllowed={owner.id === me.id && !initial?.keyResults.some(kr => kr.owner.id !== owner.id)} />
@@ -98,6 +100,7 @@ function ResultForm({ objective, initial, close }: { objective: Objective, initi
   const [owner, setOwner] = useState(initial?.owner.id ?? objective.owner.id)
   const [metric, setMetric] = useState<Metric>(initial?.metric ?? 'number')
   return <Editor title={initial ? '编辑关键结果' : '添加关键结果'} onClose={close}
+    deleteLabel="删除关键结果"
     onDelete={initial && (save => save('DELETE /api/key-results/:id', {
       params: { id: initial.id }, query: { version: initial.version },
     }, '关键结果已删除'))}
@@ -162,12 +165,12 @@ function ResultDetail({ result, edit }: { result: KeyResult, edit: () => void })
   const checkins = useLoad('GET /api/key-results/:id/checkins', { params: { id: result.id }, query: {} })
   return <ul className="kids">
     <li><b>{result.ref} · 关联的目标和任务</b>{result.canEdit && <button className="btn text" onClick={edit}>编辑关键结果</button>}
-      <Load state={goals} /><Load state={tasks} /></li>
+      <Load state={goals} what="目标" /><Load state={tasks} what="任务" /></li>
     {goals.data?.items.length === 0 && tasks.data?.items.length === 0 &&
       <li className="meta">还没有关联项，可在目标或任务中选择这项关键结果。</li>}
     {goals.data?.items.map(g => <li key={g.id}><GoalButton goal={g} /><span className="meta">目标 · {g.owner.name} · {g.tasks.done}/{g.tasks.total} 任务</span></li>)}
     {tasks.data?.items.map(t => <li key={t.id}><TaskButton task={t} /><span className="meta">任务 · {t.assignee.name} · {t.status === 'done' ? '已完成' : dateLabel(t.dueDate)}</span></li>)}
-    <li><b>更新记录</b><Load state={checkins} />
+    <li><b>更新记录</b><Load state={checkins} what="更新记录" />
       {checkins.data?.items.length === 0 && <span className="meta">还没有更新记录。</span>}</li>
     {checkins.data?.items.map(c => <li key={c.id}>
       <span className="meta">{shanghai(c.createdAt).replace('T', ' ')} · {c.person.name} · {confidence[c.confidence]}</span>
@@ -212,20 +215,20 @@ function ResultRow({ result, objective }: { result: KeyResult, objective: Object
     <div className="kr">
       <div>
         <button className="who" title="查看关联项和更新记录" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {result.title} <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+          {result.title} <Icon name={expanded ? 'down' : 'right'} />
         </button>
         <div className="meta">{result.owner.name}{result.dueDate && ' · ' + dateLabel(result.dueDate) + '截止'}
           {result.metric === 'tasks' && ' · 按任务自动计算'}
-          {days >= 14 && <span className="late"> · {days} 天没更新</span>}
+          {days >= 14 && <Status kind="note">{days} 天没更新</Status>}
           {days >= 14 && me.id !== result.owner.id && <Reminder result={result} days={days} />}</div>
       </div>
       <div><span className="num">{result.metric === 'tasks' ? result.tasks.done + ' / ' + result.tasks.total + ' 任务'
-        : result.metric === 'done' ? (result.progress ? '已完成' : '未完成')
+        : result.metric === 'done' ? (result.progress ? <Status kind="good">已完成</Status> : '未完成')
           : result.currentValue + (result.startValue > result.targetValue ? ' → ' : ' / ') + result.targetValue + ' ' + result.unit}</span>
         <div className={risk ? 'bar risk' : 'bar'} role="progressbar" aria-label={result.title}
           aria-valuenow={Math.round(result.progress * 100)}><i style={{ width: result.progress * 100 + '%' }} /></div>
       </div>
-      <span className={risk ? 'tag p0' : 'tag p1'}>{confidence[result.confidence]}</span>
+      <Status kind={risk ? 'bad' : 'good'}>{confidence[result.confidence]}</Status>
       {result.canEdit ? <button className="btn" onClick={() => setCheckin(result)}>更新</button>
         : <button className="btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看'}</button>}
     </div>
@@ -242,14 +245,15 @@ function ObjectiveCard({ objective: o, compact }: { objective: Objective, compac
     <header>
       <div><strong>{o.title}</strong>
         <span className="meta">{o.owner.name}负责 · {visibilityText[o.visibility]}
-          {o.parent && ' · 对齐「' + o.parent.title + '」'}{o.status !== 'active' && ' · ' + statuses[o.status]}</span>
+          {o.parent && ' · 对齐「' + o.parent.title + '」'}{o.status !== 'active' &&
+            <Status kind={o.status === 'done' ? 'good' : 'note'}>{statuses[o.status]}</Status>}</span>
         {o.note && <p>{o.note}</p>}
         {o.canEdit && <div className="actions">
           <button className="btn text" onClick={() => setAdding(true)}>添加关键结果</button>
           <button className="btn text" onClick={() => setEditing(o)}>编辑 OKR</button>
         </div>}
       </div>
-      <span className="pct">{o.progress === null ? '—' : Math.round(o.progress * 100) + '%'}</span>
+      <span className="pct">{o.progress === null ? '没有记录' : Math.round(o.progress * 100) + '%'}</span>
     </header>
     {o.keyResults.map(result => <ResultRow key={result.id} result={result} objective={o} />)}
     {adding && <ResultForm objective={o} close={() => setAdding(false)} />}
@@ -276,7 +280,7 @@ export function Okr({ owner }: { owner?: string }) {
         }} />}
       </div>
     </header>
-    <Load state={list} />
+    <Load state={list} what="OKR" />
     {items?.length === 0 && <Empty>{owner ? '这个周期暂无可见的 OKR，可切换周期查看。' : '这个周期暂无符合条件的 OKR。点「新建 OKR」写下目标，再添加关键结果。'}</Empty>}
     <div className="stack">{items?.map(o => <ObjectiveCard key={o.id} objective={o} compact={!!owner} />)}</div>
   </section>

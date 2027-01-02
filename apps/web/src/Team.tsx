@@ -5,7 +5,7 @@ import { Calendar } from './Calendar'
 import { addDays, duration, monday, period, today } from './dates'
 import { Okr } from './Okr'
 import { Goals, TaskButton, Tasks } from './Work'
-import { Empty, Load, Segments, useMe } from './ui'
+import { Empty, Load, Segments, Status, useMe } from './ui'
 
 function attention(row: TeamRow) {
   return Number(row.tasks.overdue + row.okr.atRisk + row.okr.stale > 0)
@@ -36,10 +36,11 @@ function Colleague({ row }: { row: TeamRow }) {
 
 function Summary({ rows, range }: { rows: TeamRow[], range: string }) {
   const progress = rows.map(r => r.okr.progress).filter(n => n !== null)
+  const overdue = rows.reduce((n, r) => n + r.tasks.overdue, 0)
   return <div className="sum">
-    <span><b>{progress.length ? Math.round(progress.reduce((a, b) => a + b, 0) / progress.length * 100) + '%' : '—'}</b>成员平均 OKR 进度</span>
+    <span><b>{progress.length ? Math.round(progress.reduce((a, b) => a + b, 0) / progress.length * 100) + '%' : '没有记录'}</b>成员平均 OKR 进度</span>
     <span><b>{rows.reduce((n, r) => n + r.tasks.done, 0)}</b>{range}完成的任务</span>
-    <span className="late"><b>{rows.reduce((n, r) => n + r.tasks.overdue, 0)}</b>逾期任务</span>
+    <Status kind={overdue ? 'bad' : 'good'}><b>{overdue}</b>逾期任务</Status>
     <span><b>{rows.reduce((n, r) => n + r.okr.stale, 0)}</b>项关键结果两周没更新</span>
   </div>
 }
@@ -55,14 +56,14 @@ export function Team({ id }: { id?: string }) {
     attention(b) - attention(a) || a.member.name.localeCompare(b.member.name, 'zh-CN'))
   const row = rows?.find(r => r.member.id === id)
   if (id) return <>
-    <Load state={team} />
+    <Load state={team} what="团队数据" />
     {row ? <Colleague key={id} row={row} /> : rows && <p>找不到这位同事，请<a href="#team">返回团队</a>重新选择。</p>}
   </>
   return <section id="team">
     <header><h2>团队</h2><p>需要关注的排在前面</p>
       <div className="end"><Segments options={['今天', '本周', '本月']} value={range} onChange={setRange} /></div>
     </header>
-    <Load state={team} />
+    <Load state={team} what="团队数据" />
     {rows && (rows.length === 0 ? <Empty>还没有在用的成员。请联系公司负责人确认成员状态。</Empty> : <>
       <Summary rows={rows} range={range} />
       <div className="panel scroll"><table>
@@ -74,11 +75,11 @@ export function Team({ id }: { id?: string }) {
             <td data-l="OKR"><span className="progress">
               {pct && <span className={okr.atRisk ? 'bar risk' : 'bar'}><i style={{ width: pct }} /></span>}
               {pct ?? '暂无'}</span>
-              {okr.stale > 0 && <div className="late">{okr.stale} 项两周没更新</div>}</td>
-            <td data-l="风险">{okr.atRisk || '无'}</td>
+              {okr.stale > 0 && <div><Status kind="note">{okr.stale} 项两周没更新</Status></div>}</td>
+            <td data-l="风险">{okr.atRisk ? <Status kind="bad">{okr.atRisk} 项有风险</Status> : '无'}</td>
             <td data-l="任务" className="task-summary">
               <span>{tasks.open} 项进行中，</span><wbr />
-              {tasks.overdue ? <span className="late">{tasks.overdue} 逾期</span> : <span>无逾期</span>}
+              {tasks.overdue ? <Status kind="bad">{tasks.overdue} 逾期</Status> : <span>无逾期</span>}
             </td>
             <td data-l={range + '完成'}>{tasks.done} 项</td>
             <td data-l={range + '安排'}>{duration(plannedMinutes)} <span className="meta">/ 忙 {duration(busyMinutes)}</span></td>

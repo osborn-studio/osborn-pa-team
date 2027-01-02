@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   Attention, Lifecycle, Quadrant, Sentiment, Tier,
   type Project, type Stakeholder, type Visibility,
@@ -35,6 +35,7 @@ export function ReviewButton({ project }: { project: Project }) {
 }
 
 function ProjectForm({ project, close }: { project?: Project, close: () => void }) {
+  const privateHint = useId()
   const me = useMe()
   const members = useLoad('GET /api/members')
   const [owner, setOwner] = useState(project?.owner ?? me)
@@ -44,6 +45,7 @@ function ProjectForm({ project, close }: { project?: Project, close: () => void 
     project?.stakeholders.map(person => ({ key: person.id, person })) ?? [])
   const choices = members.data?.items.filter(m => m.active) ?? []
   return <Editor title={project ? '编辑项目' : '新建项目'} onClose={close}
+    deleteLabel="删除项目"
     deletePrompt="删除这个项目？已关联的目标和任务将保留。"
     onDelete={project && (save => save('DELETE /api/projects/:id', {
       params: { id: project.id }, query: { version: project.version },
@@ -87,19 +89,20 @@ function ProjectForm({ project, close }: { project?: Project, close: () => void 
       </select></label>}
     </div>
     <div className="actions">
-      <label>添加参与人<select value="" disabled={visibility === 'private'} onChange={e => {
-        const person = choices.find(m => m.id === e.target.value)
-        if (person) setSelected([...selected, person])
-      }}>
+      <label>添加参与人<select value="" disabled={visibility === 'private'}
+        aria-describedby={visibility === 'private' ? privateHint : undefined} onChange={e => {
+          const person = choices.find(m => m.id === e.target.value)
+          if (person) setSelected([...selected, person])
+        }}>
         <option value="">选择同事</option>
-        {choices.filter(m => m.id !== owner.id && !selected.some(s => s.id === m.id)).map(m =>
-          <option key={m.id} value={m.id}>{m.name}</option>)}
+        {choices.filter(m => m.id !== owner.id).map(m =>
+          <option key={m.id} value={m.id} disabled={selected.some(s => s.id === m.id)}>{m.name}</option>)}
       </select></label>
       {selected.map(m => <button className="btn" type="button" data-dirty key={m.id}
         onClick={() => setSelected(selected.filter(s => s.id !== m.id))}>移除 {m.name}</button>)}
-      {visibility === 'private' && <span className="meta">要添加参与人，请先更改可见范围。</span>}
+      {visibility === 'private' && <span id={privateHint} className="meta">要添加参与人，请先更改可见范围。</span>}
     </div>
-    <Load state={members} />
+    <Load state={members} what="成员名单" />
     <VisibilityPicker value={visibility} onChange={setVisibility} person={owner} project privateAllowed={owner.id === me.id && !selected.length} />
     {selected.length > 0 && visibility === 'managers' && <span className="meta">项目参与人也能查看本项目。</span>}
     <details>
@@ -171,7 +174,7 @@ function ProjectDetails({ project: p }: { project: Project }) {
       <div className="grow">{s.label}<div className="meta">影响力 {s.influence} · {s.sentiment ? attitudes[s.sentiment] : '态度未确定'} · 下次沟通{dateLabel(s.nextTouchpoint)}</div></div>
     </div>)}
     <h3>复盘记录</h3>
-    <Load state={reviews} />
+    <Load state={reviews} what="复盘记录" />
     {reviews.data?.items.length === 0 && <span className="meta">暂无复盘记录。{p.canEdit && '点「写复盘」记录项目进展。'}</span>}
     {reviews.data?.items.map(r => <div className="row" key={r.id}>
       <div className="grow">{r.conclusion}<div className="meta">{r.person.name} · {shanghai(r.createdAt).slice(0, 10)}</div></div>
@@ -212,7 +215,7 @@ export function Projects() {
     <header><h2>项目</h2><p>按要事为先排序，分数每天更新</p>
       <div className="end"><ProjectButton /></div>
     </header>
-    <Load state={list} />
+    <Load state={list} what="项目" />
     {list.data?.items.length === 0 && <Empty>还没有可见的项目。点「新建项目」写下预期成果，邀请同事参与。</Empty>}
     <div className="stack">{list.data?.items.map(p => <ProjectCard key={p.id} project={p} />)}</div>
   </section>

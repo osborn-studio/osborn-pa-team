@@ -3,10 +3,23 @@ import { Bucket, GoalStatus, Quadrant, TaskStatus, type Goal, type Task } from '
 import { useLoad } from './api'
 import { ScheduleButton } from './Calendar'
 import { buckets, dateLabel, quadrants, shanghai, time, today } from './dates'
-import { Empty, Load, Segments, useMe, useWrite } from './ui'
+import { Icon } from './icons'
+import { Empty, Load, SaveButton, Segments, Status, useMe, useWrite } from './ui'
 import { GoalButton, statuses, TaskButton } from './WorkForm'
 
 export { GoalButton, TaskButton }
+
+export function Due({ item, date = today() }: { item: Task | Goal, date?: string }) {
+  const label = dateLabel(item.dueDate)
+  const active = item.status !== 'cancelled' && item.status !== 'done'
+  if (active && item.dueDate && item.dueDate < date) return <Status kind="bad">{label}到期，已逾期</Status>
+  if (active && item.dueDate === date) return <Status kind="warn">今天到期</Status>
+  return <span className="meta">{label}{item.dueDate && '到期'}</span>
+}
+
+function WorkStatus({ status }: { status: GoalStatus | TaskStatus }) {
+  return status === 'done' ? <Status kind="good">已完成</Status> : <span className="tag">{statuses[status]}</span>
+}
 
 function scheduled(instant: string) {
   const date = shanghai(instant).slice(0, 10)
@@ -19,15 +32,13 @@ function GoalCard({ goal, byTime, moving, move }: {
   return <>
     <GoalButton goal={goal} />
     <div className="meta">
-      {goal.status !== 'open' && <span className="tag">{statuses[goal.status]}</span>}
-      {byTime ? <span className={'tag ' + goal.tier.toLowerCase()}>{quadrants[goal.quadrant]}</span>
+      {goal.status !== 'open' && <WorkStatus status={goal.status} />}
+      {byTime ? <span className="tag">{quadrants[goal.quadrant]}</span>
         : <span>{buckets[goal.bucket]}</span>}
       {goal.visibility === 'private' && <span className="tag">仅自己可见</span>}
       {goal.project?.title}
       {goal.tasks.total > 0 && <span>{goal.tasks.done}/{goal.tasks.total} 任务</span>}
-      {goal.dueDate && <span className={goal.dueDate < today() && goal.status === 'open' ? 'late' : ''}>
-        {dateLabel(goal.dueDate)}截止
-      </span>}
+      {goal.dueDate && <Due item={goal} />}
       {goal.nextBlockAt && <span>{scheduled(goal.nextBlockAt)}</span>}
     </div>
     {goal.canEdit && goal.status === 'open' && <div className="actions">
@@ -108,7 +119,7 @@ export function Goals({ owner }: { owner?: string }) {
   const [status, setStatus] = useState<GoalStatus | 'all'>('open')
   const goals = useLoad('GET /api/goals', { query: { owner, status: status === 'open' ? undefined : status } })
   if (owner) return <div className="panel">
-    <h3>目标</h3><Load state={goals} />
+    <h3>目标</h3><Load state={goals} what="目标" />
     {goals.data?.items.length === 0 && <Empty>没有你可见的未完成目标。</Empty>}
     {goals.data?.items.map(g => <div key={g.id} className="row">
       <div className="grow"><GoalButton goal={g} /></div><span className="tag">{buckets[g.bucket]}</span>
@@ -126,7 +137,7 @@ export function Goals({ owner }: { owner?: string }) {
         <GoalButton />
       </div>
     </header>
-    <Load state={goals} />
+    <Load state={goals} what="目标" />
     {goals.data && (goals.data.items.length ? <GoalBoard goals={goals.data.items} byTime={view === '按时间'} />
       : <Empty>{status === 'open' ? '还没有要做的目标。点「新建目标」，写下你想完成的事。' : '没有符合条件的目标。试试切换目标状态。'}</Empty>)}
   </section>
@@ -137,18 +148,14 @@ export function TaskCheck({ task }: { task: Task }) {
   const done = task.status === 'done'
   if (!task.canEdit || task.status === 'cancelled') return null
   return <>
-    <button type="button" className="check" role="checkbox" aria-checked={done} disabled={busy} aria-busy={busy}
+    <SaveButton className="check" role="checkbox" aria-checked={done} busy={busy} busyText=""
       aria-label={(done ? '重新打开 ' : '完成 ') + task.title}
       onClick={() => save('PATCH /api/tasks/:id', { params: { id: task.id },
         body: { version: task.version, status: done ? 'todo' : 'done' } }, done ? '已重新打开任务' : '任务已完成')}>
-      {busy ? '…' : done ? '✓' : ''}
-    </button>
+      {done && <Icon name="good" />}
+    </SaveButton>
     {feedback}
   </>
-}
-
-function dueClass(task: Task) {
-  return task.dueDate && task.dueDate < today() && (task.status === 'todo' || task.status === 'doing') ? 'late' : 'meta'
 }
 
 export function Tasks({ assignee }: { assignee?: string }) {
@@ -160,13 +167,13 @@ export function Tasks({ assignee }: { assignee?: string }) {
     status: status === 'open' ? undefined : status,
   } })
   if (assignee) return <div className="panel">
-    <h3>任务</h3><Load state={tasks} />
+    <h3>任务</h3><Load state={tasks} what="任务" />
     {tasks.data?.items.length === 0 && <Empty>没有你可见的未完成任务。</Empty>}
     {tasks.data?.items.map(t => <div className="row" key={t.id}>
       <div className="grow"><TaskButton task={t} />
-        {t.dueDate && <div className={dueClass(t)}>{dateLabel(t.dueDate)}到期</div>}
+        {t.dueDate && <div><Due item={t} /></div>}
       </div>
-      <span className="tag">{statuses[t.status]}</span>
+      <WorkStatus status={t.status} />
     </div>)}
   </div>
 
@@ -181,7 +188,7 @@ export function Tasks({ assignee }: { assignee?: string }) {
         <TaskButton />
       </div>
     </header>
-    <Load state={tasks} />
+    <Load state={tasks} what="任务" />
     {tasks.data?.items.length === 0 && <Empty>{status === 'open' ? '这里还没有待办。点「新建任务」，安排下一步。' : '没有符合条件的任务。试试切换任务状态。'}</Empty>}
     {!!tasks.data?.items.length && <div className="panel scroll">
       <table>
@@ -189,13 +196,13 @@ export function Tasks({ assignee }: { assignee?: string }) {
         <tbody>{tasks.data.items.map(t => <tr key={t.id} className={t.status === 'done' ? 'done' : ''}>
           <td><TaskCheck task={t} /></td>
           <td><TaskButton task={t} />
-            {(t.status !== 'todo' || !t.canEdit) && <span className="tag">{statuses[t.status]}</span>}
+            {(t.status !== 'todo' || !t.canEdit) && <WorkStatus status={t.status} />}
             {t.parent && <div className="meta">上级任务 · {t.parent.title}</div>}
             {t.subtasks.total > 0 && <div className="meta">{t.subtasks.done}/{t.subtasks.total} 子任务</div>}
           </td>
           <td className="meta">{t.goal?.title ?? '无'}</td>
           <td>{t.assignee.name}</td>
-          <td className={dueClass(t)}>{dateLabel(t.dueDate)}</td>
+          <td><Due item={t} /></td>
           <td>{t.nextBlockAt ? <span className="meta">{scheduled(t.nextBlockAt)}</span>
             : t.canEdit && (t.status === 'doing' || t.status === 'todo') && <ScheduleButton item={t} className="btn text" />}</td>
         </tr>)}</tbody>

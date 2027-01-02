@@ -30,7 +30,7 @@ function ParentTask({ task, onChange }: { task?: Task, onChange: (task: Task | n
   const tasks = useLoad('GET /api/tasks', { query: { assignee: 'all', status: 'all' } })
   const [parent, setParent] = useState(task?.parent)
   return <>
-    <Load state={tasks} />
+    <Load state={tasks} what="任务" />
     <LinkField label="上级任务" name="parentId" value={parent}
       items={tasks.data?.items.filter(t => !task || t.id !== task.id && t.parent?.id !== task.id) ?? []}
       onChange={item => {
@@ -49,15 +49,15 @@ function Relations({ kind, item, project, setProject, onParent }: {
   const objectives = useLoad('GET /api/objectives', { query: { owner: 'all' } })
   const task = item && 'assignee' in item ? item : undefined
   return <div className="pair">
-    <Load state={goals} />
+    <Load state={goals} what="目标" />
     {kind === '任务' ? <>
       <LinkField label="所属目标" name="goalId" value={task?.goal} items={goals.data?.items ?? []} />
       <ParentTask task={task} onChange={onParent} />
     </> : <LinkField label="上级目标" name="parentId" value={item?.parent}
       items={goals.data?.items.filter(g => !item || g.id !== item.id && g.parent?.id !== item.id) ?? []} />}
-    <Load state={projects} />
+    <Load state={projects} what="项目" />
     <LinkField label="所属项目" name="projectId" value={project} items={projects.data?.items ?? []} onChange={setProject} />
-    <Load state={objectives} />
+    <Load state={objectives} what="关键结果" />
     <LinkField label="关键结果" name="keyResultId" value={item?.keyResult}
       items={objectives.data?.items.flatMap(o => o.keyResults) ?? []} />
   </div>
@@ -91,6 +91,7 @@ function WorkEditor({ kind, item, assignee, close }: WorkProps & { close: () => 
   </Dialog>
 
   return <Editor title={(item ? '编辑' : '新建') + kind} onClose={close}
+    deleteLabel={'删除' + kind}
     deletePrompt={`删除「${item?.title}」？关联的子项会保留。`}
     onDelete={item && canManage ? save => save(kind === '目标' ? 'DELETE /api/goals/:id' : 'DELETE /api/tasks/:id',
       { params: { id: item.id }, query: { version: item.version } }, kind + '已删除') : undefined}

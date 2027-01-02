@@ -5,26 +5,28 @@ import { BlockButton, calendarNames, ScheduleButton } from './Calendar'
 import { dateLabel, duration, monthDay, shanghai, time, today, weekday } from './dates'
 import { OkrButton } from './Okr'
 import { ProjectButton, ReviewButton } from './Projects'
-import { Empty, Load, useMe, useWrite } from './ui'
-import { GoalButton, TaskButton, TaskCheck } from './Work'
+import { Icon } from './icons'
+import { Empty, Load, SaveButton, Status, useMe, useWrite } from './ui'
+import { Due, GoalButton, TaskButton, TaskCheck } from './Work'
 
 function AgendaRow({ block }: { block: Block }) {
   const { busy, save, feedback } = useWrite()
   const done = block.status === 'done'
-  return <div className="row">
+  return <div className={done ? 'row done' : 'row'}>
     <span className="time">{block.allDay ? '全天' : time(block.start) + '–' + time(block.end)}</span>
     <div className="grow">
       <BlockButton block={block} />
       {!block.busyOnly && <div className="meta">{block.task?.title ?? block.goal?.title}
-        {block.sync === 'pending' && ' 待同步到飞书'}{block.sync === 'failed' && ' 同步失败'}
+        {block.sync === 'pending' && <Status kind="note">待同步到飞书</Status>}
+        {block.sync === 'failed' && <Status kind="bad">没有写进飞书</Status>}
       </div>}
       {feedback}
     </div>
-    {!block.busyOnly && (block.source !== 'app' ? <span className="tag meet">{calendarNames[block.source]}</span>
-      : done ? <span className="tag">已完成</span>
-      : block.canEdit && <button className="btn text" disabled={busy} onClick={() =>
+    {!block.busyOnly && (block.source !== 'app' ? <span className="tag"><Icon name="lock" />{calendarNames[block.source]}</span>
+      : done ? <Status kind="good">已完成</Status>
+      : block.canEdit && <SaveButton className="btn text" busy={busy} onClick={() =>
         save('PATCH /api/blocks/:id', { params: { id: block.id }, body: { status: 'done', version: block.version } },
-          '这段安排已完成')}>{busy ? '保存中…' : '完成'}</button>)}
+          '这段安排已完成')}>完成</SaveButton>)}
   </div>
 }
 
@@ -82,7 +84,7 @@ export function Today() {
     {creating && <div className="actions panel create">
       <GoalButton /><TaskButton /><ScheduleButton label="新建安排" className="btn" /><OkrButton /><ProjectButton />
     </div>}
-    <Load state={state} />
+    <Load state={state} what="今日安排" />
     {data && <div className="two">
       <div className="stack">
         {closing ? <div className="panel focus">
@@ -107,8 +109,8 @@ export function Today() {
           {data.dueTasks.map(t => <div key={t.id} className={t.status === 'done' ? 'row done' : 'row'}>
             <TaskCheck task={t} />
             <div className="grow"><TaskButton task={t} />
-              <div className={t.dueDate && t.dueDate < date ? 'meta late' : 'meta'}>
-                {t.dueDate && dateLabel(t.dueDate) + '到期'}{t.creator.id !== me.id && ' · ' + t.creator.name + '指派给你'}
+              <div className="meta">
+                {t.dueDate && <Due item={t} date={date} />}{t.creator.id !== me.id && ' · ' + t.creator.name + '指派给你'}
               </div>
             </div>
           </div>)}

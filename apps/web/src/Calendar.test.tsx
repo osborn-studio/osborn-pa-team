@@ -38,6 +38,26 @@ function expectDraft(start: string, end: string) {
 
 const mouse = { pointerType: 'mouse' }
 
+it('只标记当前进行中的安排，不标记已完成或仅显示忙碌的时间', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(date + 'T10:30:00+08:00')
+  fake({ 'GET /api/blocks': () => list<Block>(own, busy,
+    { ...own, id: crypto.randomUUID(), title: '已整理', status: 'done' },
+    { ...own, id: crypto.randomUUID(), title: '稍后整理', start: own.end, end: date + 'T12:00:00+08:00' },
+  ) })
+  await act(async () => { render(<Calendar />) })
+  expect(screen.getByRole('button', { current: 'time' }).textContent).toContain(own.title)
+})
+
+it('没有写进飞书的时间块保留标题、时间和一次错误提示', async () => {
+  fake({ 'GET /api/blocks': () => list({ ...own, sync: 'failed' }) })
+  render(<Calendar />)
+  const event = await screen.findByRole('button', { name: /整理材料/ })
+  expect(event.textContent).toContain('10:00–11:00')
+  expect(event.textContent?.match(/没有写进飞书/g)).toHaveLength(1)
+  expect(event.querySelector('svg[aria-hidden=true]')).toBeTruthy()
+})
+
 it('点击周视图空白处，按该列的上海日期和半小时起点保存一小时安排', async () => {
   let saved: CreateBlock | undefined
   fake({
@@ -283,7 +303,7 @@ it('自己的跨天全天安排仍可编辑，重试写入不提交表单，单�
   fireEvent.click((await screen.findAllByRole('button', { name: /整理材料.*全天/ }))[0]!)
   const dialog = within(screen.getByRole('dialog', { name: '编辑安排' }))
   fireEvent.change(dialog.getByLabelText('标题'), { target: { value: '校对材料' } })
-  expect(dialog.getByText('没有写进飞书日历')).toBeTruthy()
+  expect(dialog.getByText('没有写进飞书')).toBeTruthy()
   await act(async () => { fireEvent.click(dialog.getByRole('button', { name: '重试' })) })
   expect(sync).toHaveBeenCalledOnce()
   const post = fetcher.mock.calls.find(([path]) => path === '/api/calendar/sync')
@@ -368,7 +388,7 @@ it.each(['#cal', '#today'])('%s 仅在可见时每分钟刷新，保留加载中
   expect(load).toHaveBeenCalledOnce()
   await advance(1)
   expect(load).toHaveBeenCalledTimes(2)
-  expect(screen.queryByText('正在加载…')).toBeNull()
+  expect(screen.queryByText('正在读取')).toBeNull()
   expect(button.isConnected).toBe(true)
   fireEvent.click(button)
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: '正在改' } })
@@ -376,8 +396,8 @@ it.each(['#cal', '#today'])('%s 仅在可见时每分钟刷新，保留加载中
   await advance()
   expect(load).toHaveBeenCalledTimes(3)
   expect(screen.getByDisplayValue('正在改')).toBeTruthy()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+  fireEvent.click(screen.getByRole('button', { name: '放弃修改' }))
   expect(button.isConnected).toBe(false)
   visibility.mockReturnValue('hidden')
   await advance()

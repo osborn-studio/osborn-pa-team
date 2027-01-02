@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { UserCode, type Me } from '@ospa/contract'
 import { loginUrl, message, request, RequestError } from './api'
-import { Account, Notify } from './ui'
+import { Account, Notify, Status, useNotice } from './ui'
 import { Today } from './Today'
 import { Calendar } from './Calendar'
 import { Okr } from './Okr'
@@ -80,14 +80,8 @@ export function App() {
   const [cli] = useState(() => params.get('cli') ?? sessionStorage.getItem(pending))
   const [me, setMe] = useState<Me | null>()
   const [error, setError] = useState('')
-  const [toast, setToast] = useState('')
+  const { notify, toast } = useNotice()
   const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(''), 4500)
-    return () => clearTimeout(timer)
-  }, [toast])
 
   useEffect(() => {
     let active: AbortController | undefined
@@ -108,7 +102,7 @@ export function App() {
           sessionStorage.removeItem('ospa.calendar')
           history.replaceState(null, '', '/#settings')
           const connected = user.calendar.status === 'read' || user.calendar.status === 'write'
-          setToast(failure || (connected ? '飞书日历已连接，正在同步。' : '日历未连接，请重新授权。'))
+          notify(failure || (connected ? '飞书日历已连接，正在同步。' : '日历未连接，请重新授权。'))
         }
         signedIn = true
         sessionStorage.removeItem(pending)
@@ -139,16 +133,16 @@ export function App() {
       window.removeEventListener('members-changed', refreshUser)
       document.removeEventListener('visibilitychange', refreshUser)
     }
-  }, [start, failure, attempt, cli])
+  }, [start, failure, attempt, cli, notify])
 
   if (!me) return <main>
-    {failure && <p role="alert">{failure}，请重新登录。</p>}
-    {error ? <p role="alert">{error} <button className="btn" onClick={() => setAttempt(a => a + 1)}>重试</button></p>
+    {failure && <p role="alert"><Status kind="bad">{failure}，请重新登录。</Status></p>}
+    {error ? <p role="alert"><Status kind="bad">{error}</Status> <button className="btn" onClick={() => setAttempt(a => a + 1)}>重试</button></p>
       : me === undefined && <p>正在验证身份…</p>}
     {(failure || me === null) && <button className="btn primary" onClick={() => location.assign(start)}>重新登录</button>}
   </main>
-  return <Account.Provider value={me}><Notify.Provider value={setToast}>
+  return <Account.Provider value={me}><Notify.Provider value={notify}>
     {cli !== null ? <Approval code={cli} /> : <Shell key={me.id} me={me} />}
-    {toast && <div role="status" className="toast">{toast}</div>}
+    {toast}
   </Notify.Provider></Account.Provider>
 }

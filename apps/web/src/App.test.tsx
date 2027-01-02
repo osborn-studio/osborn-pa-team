@@ -7,7 +7,7 @@ import {
   type Goal, type Me, type Member, type Task, type TeamRow,
 } from '@ospa/contract'
 import { fake, list, me, now, other, self } from './fake'
-import { today } from './dates'
+import { addDays, today } from './dates'
 
 afterEach(() => {
   cleanup()
@@ -121,9 +121,72 @@ it('创建任务失败保留输入，再次保存沿用同一操作号', async (
   expect(keys[0]).toBe(keys[1])
 })
 
+it('保存过程中显示进度，不能重复提交', async () => {
+  let finish: () => void
+  const create = vi.fn(() => new Promise<Task>(resolve => { finish = () => resolve(task) }))
+  fake({ 'POST /api/tasks': create }, '#tasks')
+  render(<App />)
+  await click('新建任务')
+  fill('标题', task.title)
+  await click('保存')
+  const saving = screen.getByRole<HTMLButtonElement>('button', { name: '正在保存', busy: true })
+  expect(saving.disabled).toBe(true)
+  expect(saving.querySelector('[aria-hidden=true]')).toBeTruthy()
+  fireEvent.click(saving)
+  expect(create).toHaveBeenCalledOnce()
+  await act(async () => { finish() })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('保存错误关联到对应输入框，保留填写的内容，改正后可以重试', async () => {
+  const create = vi.fn().mockResolvedValueOnce(Response.json({
+    error: { code: 'invalid', message: '没有保存任务。', fields: { title: '请换一个标题。' } },
+  }, { status: 400 })).mockResolvedValueOnce(task)
+  fake({ 'POST /api/tasks': create }, '#tasks')
+  render(<App />)
+  await click('新建任务')
+  fill('标题', '草稿')
+  await click('保存')
+  const error = await screen.findByRole('alert')
+  const title = screen.getByDisplayValue('草稿')
+  expect(error.textContent).toContain('请换一个标题。')
+  expect(title.getAttribute('aria-invalid')).toBe('true')
+  expect(title.getAttribute('aria-errormessage')).toBe(error.id)
+  expect(screen.getByLabelText('备注').hasAttribute('aria-invalid')).toBe(false)
+  fill('标题', task.title)
+  await click('保存')
+  await screen.findByText('任务已创建')
+  expect(create).toHaveBeenCalledTimes(2)
+})
+
+it('任务逾期和今天到期都有文字和图形，已完成的任务不再提示逾期', async () => {
+  const late = { ...task, dueDate: addDays(date, -1) }
+  fake({ 'GET /api/tasks': () => list(late,
+    { ...task, id: crypto.randomUUID(), dueDate: date },
+    { ...late, id: crypto.randomUUID(), status: 'done', doneAt: now },
+  ) }, '#tasks')
+  render(<App />)
+  const tasks = within(await screen.findByRole('table'))
+  for (const text of ['昨天到期，已逾期', '今天到期', '已完成']) {
+    const status = tasks.getByText(text)
+    expect(status.querySelector('svg[aria-hidden=true]')).toBeTruthy()
+  }
+})
+
+it('首次读取任务失败后，点重新读取会回到加载状态', async () => {
+  const load = vi.fn().mockResolvedValueOnce(
+    Response.json({ error: { code: 'internal', message: '暂时无法读取' } }, { status: 500 }),
+  ).mockImplementationOnce(() => new Promise(() => {}))
+  fake({ 'GET /api/tasks': load }, '#tasks')
+  render(<App />)
+  expect((await screen.findByRole('alert')).textContent).toContain('没有读到任务')
+  await click('重新读取')
+  expect(screen.getByRole('status').textContent).toContain('正在读取')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 it('弹窗焦点循环，退出时可以放弃或继续编辑', async () => {
   fake({}, '#goals')
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
   render(<App />)
   await click('新建目标')
   fill('标题', '草稿')
@@ -132,13 +195,14 @@ it('弹窗焦点循环，退出时可以放弃或继续编辑', async () => {
   fireEvent.keyDown(save, { key: 'Tab' })
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '关闭' }))
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  await click('继续编辑')
   expect(screen.getByDisplayValue('草稿')).toBeTruthy()
   await click('关闭')
+  await click('放弃修改')
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(confirm).toHaveBeenCalledTimes(2)
 })
 
-it.each(['保留我的修改', '采用最新内容'])('保存冲突并列显示两个版本，选择%s', async choice => {
+it.each(['保留我的', '保留最新的'])('保存冲突并列显示两个版本，选择%s', async choice => {
   const latest = { ...goal, version: 2, title: '同事刚改的标题' }
   const changes: UpdateGoal[] = []
   let current = goal
@@ -160,9 +224,35 @@ it.each(['保留我的修改', '采用最新内容'])('保存冲突并列显示�
   expect(dialog.getByText(latest.title)).toBeTruthy()
   expect(dialog.getByText('我写的标题')).toBeTruthy()
   await click(choice)
-  const keep = choice === '保留我的修改'
+  const keep = choice === '保留我的'
   expect(await screen.findByRole('button', { name: keep ? '我写的标题' : latest.title })).toBeTruthy()
   expect(changes.map(c => c.version)).toEqual(keep ? [1, 2] : [1])
+})
+
+it('删除冲突确认后按最新版本删除，只有删除按钮显示忙碌', async () => {
+  const versions: string[] = []
+  let finish: () => void
+  fake({
+    'GET /api/tasks': () => list(task),
+    ['DELETE /api/tasks/' + task.id]: (_, url) => {
+      versions.push(url.searchParams.get('version')!)
+      if (versions.length === 1) return Response.json({
+        error: { message: '版本已更新', code: 'conflict', current: { ...task, version: 2 } },
+      }, { status: 409 })
+      return new Promise<void>(resolve => { finish = resolve })
+    },
+  }, '#tasks')
+  render(<App />)
+  await click(task.title)
+  await click('删除')
+  expect(screen.getByText(/关联的子项会保留/)).toBeTruthy()
+  await click('删除任务')
+  await click('仍然删除')
+  expect(versions).toEqual(['1', '2'])
+  expect(screen.getByRole('button', { name: '正在删除', busy: true }).matches(':disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: '保存' }).matches(':disabled')).toBe(true)
+  await act(async () => finish())
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('按按钮把任务排进日历，上海时间和重叠提示正确', async () => {
@@ -278,6 +368,21 @@ it.each(['允许', '拒绝'])('命令行确认码和设备名称核对后可%s�
   expect(fetcher.mock.calls.some(([path]) => path === '/api/today')).toBe(false)
 })
 
+it('登录请求刷新失败，重新读取期间不能用上一次的内容批准登录', async () => {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const login = { name: '测试电脑', userCode: 'ABCD-EFGH', expiresAt: new Date(Date.now() + 60000).toISOString() }
+  const load = vi.fn().mockResolvedValueOnce(login)
+    .mockResolvedValueOnce(Response.json({ error: { code: 'internal', message: '暂时无法读取' } }, { status: 500 }))
+    .mockImplementationOnce(() => new Promise(() => {}))
+  fake({ 'GET /api/cli/login/ABCD-EFGH': load }, '?cli=ABCD-EFGH')
+  render(<App />)
+  await screen.findByRole('button', { name: '允许' })
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await click('重新读取')
+  expect(load).toHaveBeenCalledTimes(3)
+  expect(screen.queryByRole('button', { name: '允许' })).toBeNull()
+})
+
 it('可见时刷新今日，隐藏时不刷新，首次登录提示按账号记住', async () => {
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   const load = vi.fn(() => ({ date, goals: [], blocks: [], focus: goal, dueTasks: [], reviews: [], freeSlots: [] }))
@@ -307,12 +412,13 @@ it('负责人可以调整角色并撤销命令行登录', async () => {
     'GET /api/cli/tokens': () => list({ id, name: '测试电脑', createdAt: now, lastUsedAt: null, expiresAt: now }),
     ['DELETE /api/cli/tokens/' + id]: revoke,
   }, '#settings')
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render(<App />)
   await click('设为成员')
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '设为成员' }))
   await waitFor(() => expect(patch).toHaveBeenCalledOnce())
   expect(patch.mock.calls[0]?.[0]).toEqual({ role: 'member' })
   await click('撤销登录')
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '撤销登录' }))
   await screen.findByText('已撤销登录')
   expect(revoke).toHaveBeenCalledOnce()
 })
