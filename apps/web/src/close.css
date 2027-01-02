@@ -43,7 +43,7 @@
   .close-row > select { width: calc(var(--os-ctl) * 4) }
   .close-row > .close-long { width: 100% }
   .close-options { grid-template-columns: minmax(0, 1fr) }
-  .close-fields:has(.close-stick) { padding-bottom: calc(var(--os-row) + var(--os-s5)) }
+  html[data-close-stick] .close-fields { padding-bottom: calc(var(--os-row) + var(--os-s5)) }
   .close-stick {
     position: fixed;
     inset-inline: 0;
@@ -54,13 +54,13 @@
     padding: var(--os-s2) var(--os-s4);
     text-align: center;
   }
-  html:has(.close-stick) {
+  html[data-close-stick] {
     scroll-padding-bottom: calc(var(--shell-tabs,60px) + var(--os-row) + var(--os-s5) + env(safe-area-inset-bottom));
   }
-  body:has(.close-stick) .toast {
+  html[data-close-stick] .toast {
     bottom: calc(var(--shell-tabs,60px) + var(--os-row) + var(--os-s4) + env(safe-area-inset-bottom));
   }
-  html:has(.close-stick):has(.toast) {
+  html[data-close-stick][data-toast] {
     scroll-padding-bottom: calc(var(--shell-tabs,60px) + 2 * var(--os-row) + var(--os-s6) + env(safe-area-inset-bottom));
   }
 }

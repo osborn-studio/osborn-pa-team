@@ -150,7 +150,7 @@ function TaskRow({ task: t, view }: { task: Task, view: TaskView }) {
   const canSchedule = view === 'list' && t.canEdit && own && !done && !cancelled
   return <li className={done ? 'li done' : 'li'} onChangeCapture={rememberCheck}>
     <DoneCheck target={t} />
-    <div className="bd">
+    <div className="bd" data-actions={canSchedule || cancelled && t.canEdit}>
       <div className="t"><TaskButton task={t} /></div>
       <div className="m">
         {t.dueDate && <span><DueStatus item={t} /></span>}
@@ -290,7 +290,7 @@ function GoalRow({ goal: g, view, moves }: {
       }
     }} onDragEnd={moves?.endDrag}>
     <DoneCheck target={g} />
-    <div className="bd">
+    <div className="bd" data-actions={view !== 'project'}>
       <div className="t"><GoalButton goal={g} /></div>
       <div className="m">
         {view !== 'priority' && <span>{quadrants[g.quadrant]}</span>}

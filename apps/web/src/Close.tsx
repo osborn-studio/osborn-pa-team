@@ -6,7 +6,7 @@ import { isDone, useLinked } from './done'
 import { Icon } from './icons'
 import { editable, SyncFailure, titleOf } from './Schedule'
 import { DueStatus } from './status'
-import { Load, Notify, Segments, Status, useMe, useMobile, useNow, writeWithRetry } from './ui'
+import { Load, Notify, Segments, Status, useMe, useMobile, useNow, usePageFlag, writeWithRetry } from './ui'
 
 type Planned = Extract<Block, { busyOnly: false }>
 type Item = { task: Task, block?: Planned }
@@ -466,6 +466,7 @@ function Review({ initial, now, days, future, goals }: {
   const firstDay = dayName(days[0]!)
   const noRoom = future[0]?.data ? firstDay + '没有空档' : ''
   const bulk = mode === modes[0]
+  usePageFlag('close-stick', !!current && bulk)
   const title = useRef<HTMLHeadingElement>(null)
   const previousCount = useRef(results.length)
   useEffect(() => {

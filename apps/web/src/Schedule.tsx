@@ -40,11 +40,11 @@ export function link(item?: Work) {
   return 'bucket' in item ? { goalId: item.id } : { taskId: item.id }
 }
 
-export function SyncFailure() {
+export function SyncFailure({ ref }: { ref?: React.Ref<HTMLDivElement> }) {
   const [queued, setQueued] = useState(false)
   const { busy, save, feedback } = useWrite()
   if (queued) return <div role="status"><Status kind="note">待同步到飞书</Status></div>
-  return <div className="actions">
+  return <div className="actions" ref={ref}>
     <Status kind="bad">没有写进飞书</Status>
     <SaveButton className="btn" busy={busy} busyText="正在重试" onClick={() =>
       save('POST /api/calendar/sync', {}, '已开始同步', () => setQueued(true))}>重试</SaveButton>

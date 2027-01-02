@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react'
 import { ApiError, endpoints, type Endpoints } from '@ospa/contract'
+import { listen } from './events'
 
 type Route = keyof Endpoints
 type Read = Extract<Route, `GET ${string}`>
@@ -77,7 +78,8 @@ export async function request<R extends Route>(route: R, options: Options<R>, si
     headers['Content-Type'] = 'application/json'
   }
   async function page() {
-    const data = await send(path + (query.size ? '?' + query : ''), { method, signal, headers, body })
+    const search = query.toString()
+    const data = await send(path + (search ? '?' + search : ''), { method, signal, headers, body })
     const parsed = api.response.safeParse(data)
     if (!parsed.success) throw new Error('服务器返回的数据不完整，请刷新重试。')
     return parsed.data
@@ -149,7 +151,7 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll =
         const selector = poll ? 'dialog[open]' : 'dialog[open][data-unsaved]'
         const dialog = state.key === key && state.data !== undefined &&
           Array.from(document.querySelectorAll(selector)).find(element => element !== closed?.target && element !== owner?.current)
-        if (dialog) dialog.addEventListener('close', apply, { once: true, signal })
+        if (dialog) listen(dialog, 'close', apply, { once: true, signal })
         else setState({ key, data })
       }
       apply()
@@ -169,16 +171,16 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll =
       pending = undefined
     }
     if (poll) {
-      window.addEventListener('dragstart', () => { dragging.current = true }, { signal })
-      window.addEventListener('dragend', finishDrag, { signal })
-      window.addEventListener('drop', finishDrag, { signal })
+      listen(window, 'dragstart', () => { dragging.current = true }, { signal })
+      listen(window, 'dragend', finishDrag, { signal })
+      listen(window, 'drop', finishDrag, { signal })
     }
     const timer = poll ? setInterval(visible, 60_000) : undefined
-    window.addEventListener('data-changed', () => {
+    listen(window, 'data-changed', () => {
       stale = true
       retry()
     }, { signal })
-    document.addEventListener('visibilitychange', visible, { signal })
+    listen(document, 'visibilitychange', visible, { signal })
     return () => {
       controller.abort()
       clearInterval(timer)

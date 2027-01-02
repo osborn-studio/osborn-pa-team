@@ -15,7 +15,7 @@ import { Settings, VisibilityGuide } from './Settings'
 import { local } from './storage'
 import { Team } from './Team'
 import { Today } from './Today'
-import { useMobile } from './ui'
+import { useMobile, usePageFlag } from './ui'
 import { Goals, Tasks } from './Work'
 
 const pages = {
@@ -78,6 +78,7 @@ function Page({ name, id, state }: {
 }
 
 export function Shell({ me }: { me: Me }) {
+  usePageFlag('shell')
   const [hash, setHash] = useState(location.hash)
   const { page: current = 'today', id } = parseAddress(hash) ?? {}
   const [panel, setPanel] = useState<keyof typeof panels>()

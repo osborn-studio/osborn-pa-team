@@ -164,6 +164,9 @@ function clearErrors(form: HTMLFormElement, changed?: EventTarget) {
     field.removeAttribute('aria-errormessage')
   }
   if (!changed) form.querySelectorAll('.form-error').forEach(error => error.remove())
+  for (const group of form.querySelectorAll('[data-form-error]')) {
+    if (!group.querySelector(':scope > .form-error')) group.removeAttribute('data-form-error')
+  }
 }
 
 function validate(form: HTMLFormElement) {
@@ -177,11 +180,12 @@ function validate(form: HTMLFormElement) {
     const error = document.createElement('div')
     error.id = crypto.randomUUID()
     error.className = 'form-error'
-    error.role = 'alert'
+    error.setAttribute('role', 'alert')
     messages.push(createPortal(<Status kind="bad">{reason}</Status>, error, error.id))
     const target = input ? field : field.querySelector<HTMLElement>('[role=group]') ?? field
     const container = field.closest('label') ?? field
     container.after(error)
+    if (container.parentElement?.matches('.pair, .form-numbers')) container.parentElement.setAttribute('data-form-error', '')
     target.dataset.formInvalid = error.id
     target.setAttribute('aria-invalid', 'true')
     target.setAttribute('aria-errormessage', error.id)

@@ -8,7 +8,7 @@
 .form-editor .chip { position: relative; font-size: var(--os-t-sm) }
 .form-editor .chip input.sr { width: var(--os-bw); height: var(--os-bw); padding: 0; border: 0 }
 .form-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--os-s3) }
-.form-editor .pair:has(> .form-error), .form-numbers:has(.form-error) {
+.form-editor .pair[data-form-error], .form-numbers[data-form-error] {
   grid-template-columns: minmax(0, 1fr);
 }
 .form-editor .panel { display: grid }

@@ -1,5 +1,6 @@
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Block, BlockWrite, FreeSlot, Task } from '@ospa/contract'
+import { listen } from './events'
 import { message, refresh, removeBlock, request, RequestError } from './api'
 import { monthDay, planDay, range, shanghai, weekday } from './dates'
 import { overlap } from './drag'
@@ -143,10 +144,10 @@ export function Quick({ slot, blocks, close, more, mobile, onBusy, disabled = fa
     }
     const listener = new AbortController()
     const options = { signal: listener.signal }
-    window.addEventListener('scroll', move, options)
-    window.addEventListener('resize', move, options)
-    window.visualViewport?.addEventListener('resize', move, options)
-    window.visualViewport?.addEventListener('scroll', move, options)
+    listen(window, 'scroll', move, options)
+    listen(window, 'resize', move, options)
+    if (window.visualViewport) listen(window.visualViewport, 'resize', move, options)
+    if (window.visualViewport) listen(window.visualViewport, 'scroll', move, options)
     return () => {
       listener.abort()
       if (size) size.disconnect()

@@ -6,7 +6,7 @@ import { DoneCheck } from './done'
 import type { Source, Work } from './drag'
 import { Icon } from './icons'
 import { DueStatus } from './status'
-import { Chips, Load, useMe } from './ui'
+import { Chips, Load, useMe, usePageFlag } from './ui'
 
 export type Choice = Extract<Source, { kind: 'pool' }>
 
@@ -72,6 +72,9 @@ export function Pool({ pool, blocks, mobile, expanded, expand, choice, choose, p
     target?.focus()
   }, [waiting, open])
   const show = !mobile || expanded && !source
+  usePageFlag('plan-pool')
+  usePageFlag('plan-expanded', mobile && show)
+  usePageFlag('plan-dragging', !!source)
   const cancel = source?.kind === 'move' && (source.block.task || source.block.goal)
   function rows(items: Work[] | undefined, goal: boolean) {
     if (!items) return null
