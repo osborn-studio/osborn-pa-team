@@ -499,6 +499,7 @@ dialog footer {
   margin-block: var(--os-s4) calc(-1 * var(--os-s5));
   border-top: var(--os-bw) solid var(--os-line);
 }
+dialog:not(.side) footer { bottom: calc(-1 * var(--os-s5)) }
 dialog .actions { justify-content: flex-end }
 dialog footer .danger { margin-right: auto }
 dialog > .actions { margin-top: var(--os-s4) }
@@ -535,6 +536,7 @@ dialog > .actions { margin-top: var(--os-s4) }
     padding-bottom: calc(var(--os-s3) + env(safe-area-inset-bottom));
     margin-bottom: calc(-1 * (var(--os-s5) + env(safe-area-inset-bottom)));
   }
+  dialog:not(.side) footer { bottom: calc(-1 * (var(--os-s5) + env(safe-area-inset-bottom))) }
   dialog > .actions .btn { flex-basis: 100% }
   .chg :is(th, td) { padding: var(--os-s2) }
 }

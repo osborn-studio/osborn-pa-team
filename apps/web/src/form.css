@@ -1,11 +1,56 @@
-/* 新建 */
-.form-choices { list-style: none }
-.form-choices li + li { border-top: var(--os-bw) solid var(--os-line) }
-.form-choices button {
+/* 新建和编辑共用的侧栏 */
+.form-editor :is(.fields, .pair, .panel, .form-numbers) { row-gap: var(--os-s5) }
+.form-editor :is(.chip-label, label:not(.chip)) { color: var(--os-ink) }
+.form-title input { height: var(--os-s7); font-size: var(--os-t-lg); font-weight: var(--os-w-medium) }
+.form-editor .meta { font-weight: var(--os-w-normal) }
+.form-editor :is(label, .chips, div) + .meta { margin-top: var(--os-s1) }
+.form-editor :is(.fields, .pair, .panel) > :is(p, label, textarea, [role=group], .meta) { margin-top: 0 }
+.form-editor .chip { position: relative; font-size: var(--os-t-sm) }
+.form-editor .chip input.sr { width: var(--os-bw); height: var(--os-bw); padding: 0; border: 0 }
+.form-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--os-s3) }
+.form-editor .pair:has(> .form-error), .form-numbers:has(.form-error) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.form-editor .panel { display: grid }
+.form-editor details > summary { padding-block: var(--os-s4) 0 }
+.form-editor details[open] > summary { margin-bottom: var(--os-s5) }
+.form-more > summary .meta { margin-left: var(--os-s1) }
+.form-editor .btn.form-delete { justify-self: start }
+.form-confirm .btn.danger { margin-right: 0 }
+.form-buttons .btn.primary { flex: 1; min-width: var(--os-s7) }
+.form-buttons { gap: var(--os-s2) }
+.form-linked, .form-end, .form-lock {
+  display: flex;
+  align-items: center;
+  gap: var(--os-s2);
+}
+.form-linked .who { min-width: 0 }
+.form-linked .done-check { flex: none }
+.form-end { justify-content: space-between; flex-wrap: wrap; border-top: var(--os-bw) solid var(--os-line) }
+.form-facts {
   display: grid;
-  width: 100%;
-  gap: var(--os-s1);
-  text-align: left;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--os-s3) var(--os-s5);
+  margin: var(--os-s3) 0 var(--os-s5);
+}
+.form-facts dt { color: var(--os-ink-2) }
+.form-facts dd { margin: 0; white-space: pre-wrap }
+.form-facts ul { padding-left: var(--os-s4) }
+.form-lock, .form-overdue, .form-warning {
   padding: var(--os-s3);
   border-radius: var(--os-r-md);
+  font-size: var(--os-t-sm);
 }
+.form-lock { background: var(--os-note-soft); margin-bottom: var(--os-s4) }
+.form-overdue { background: var(--os-bad-soft) }
+.form-warning { background: var(--os-warn-soft) }
+.form-error {
+  color: var(--os-bad);
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: var(--os-t-sm);
+  margin: var(--os-s1) 0 0;
+}
+.form-editor :is(.fields, .pair, .panel, .form-numbers) > .form-error { margin-top: calc(var(--os-s1) - var(--os-s5)) }
+.form-view { margin-inline-start: var(--os-s2) }

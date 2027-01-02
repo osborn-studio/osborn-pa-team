@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
@@ -81,7 +81,7 @@ it('切换地址先保留草稿，继续编辑不离开，放弃修改后才切�
   fake({}, '#tasks')
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: '新建任务' }))
-  fireEvent.change(screen.getByLabelText('标题'), { target: { value: '草稿' } })
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '草稿' } })
   const unload = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(unload)
   expect(unload.defaultPrevented).toBe(true)
@@ -98,4 +98,146 @@ it('切换地址先保留草稿，继续编辑不离开，放弃修改后才切�
   await screen.findByRole('heading', { name: '设置' })
   expect(location.hash).toBe('#settings')
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+const task = '#tasks/T-1'
+const earlier = ['#team', '#goals', '#today']
+
+function openTask(side = true, dirty = true) {
+  for (const page of ['#today', '#goals', '#team', task]) history.pushState({ page }, '', page)
+  function Task() {
+    const [open, setOpen] = useState(true)
+    const close = () => setOpen(false)
+    if (!open) return <button onClick={() => setOpen(true)}>再打开</button>
+    return <Dialog side={side} title="编辑任务" onClose={close}>
+      <label>名称<input /></label>
+      <button onClick={close}>保存</button>
+      <a href="#settings" onClick={close}>去设置</a>
+    </Dialog>
+  }
+  render(<StrictMode><Task /></StrictMode>)
+  if (dirty) fireEvent.change(screen.getByLabelText('名称'), { target: { value: '草稿' } })
+  return history.state
+}
+
+function click(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
+async function back(steps = 1) {
+  await act(async () => {
+    const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
+    history.go(-steps)
+    await popped
+  })
+}
+
+// The panel and its page share a URL. Check the state at each position too.
+async function expectTrail(...pages: string[]) {
+  for (const [i, page] of pages.entries()) {
+    if (i) await back()
+    await waitFor(() => expect([location.hash, history.state]).toEqual([page, { page }]))
+  }
+}
+
+it('a) 侧栏跳两步后继续编辑，再返回放弃，停在任务页，前一页仍是团队', async () => {
+  const panel = openTask()
+  await back(2)
+  click('继续编辑')
+  expect([location.hash, history.state]).toEqual([task, panel])
+  await back()
+  click('放弃修改')
+  await expectTrail(task, ...earlier)
+})
+
+it('b) 侧栏跳两步后直接放弃，停在原来的团队页', async () => {
+  openTask()
+  await back(2)
+  click('放弃修改')
+  await expectTrail(...earlier)
+})
+
+it('c) 侧栏跳两步后继续编辑并保存，关闭时退到任务页', async () => {
+  openTask()
+  await back(2)
+  click('继续编辑')
+  click('保存')
+  await expectTrail(task, ...earlier)
+})
+
+it('侧栏关闭的 popstate 到达时，记录页可以去掉任务编号，不改写团队页', async () => {
+  openTask()
+  await back(2)
+  click('继续编辑')
+  window.addEventListener('popstate', () => {
+    if (location.hash === task && !history.state?.ospaPanel) history.replaceState({ page: '#tasks' }, '', '#tasks')
+  }, { once: true })
+  click('保存')
+  await expectTrail('#tasks', ...earlier)
+})
+
+it('d) 普通弹窗返回后继续编辑，再返回放弃，只退到上一页', async () => {
+  openTask(false)
+  await back()
+  click('继续编辑')
+  await back()
+  click('放弃修改')
+  await expectTrail(...earlier)
+})
+
+it('e) 侧栏连续三次继续编辑，保留草稿和每一页历史', async () => {
+  const panel = openTask()
+  for (const steps of [2, 1, 1]) {
+    await back(steps)
+    click('继续编辑')
+    expect([location.hash, history.state]).toEqual([task, panel])
+    expect(screen.getByDisplayValue('草稿')).toBeTruthy()
+  }
+  click('保存')
+  await expectTrail(task, ...earlier)
+})
+
+it('放弃修改的提问已经打开时再跳两步，原提问和历史都保留', async () => {
+  const panel = openTask()
+  await back(2)
+  const question = screen.getByRole('dialog', { name: '放弃修改？' })
+  await back(2)
+  expect(screen.getByRole('dialog', { name: '放弃修改？' })).toBe(question)
+  expect([location.hash, history.state]).toEqual([task, panel])
+  click('放弃修改')
+  await expectTrail(...earlier)
+})
+
+it('上次关闭还未返回就再打开，跳两步后恢复的是新侧栏', async () => {
+  openTask()
+  click('保存')
+  await Promise.resolve()
+  const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
+  click('再打开')
+  await act(async () => { await popped })
+  const panel = history.state
+  fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新草稿' } })
+  await back(2)
+  click('继续编辑')
+  expect(history.state).toEqual(panel)
+  click('保存')
+  await expectTrail(task, ...earlier)
+})
+
+it.each([true, false])('侧栏链接只替换侧栏这一项，有草稿时在跳转前提问（草稿 %s）', async dirty => {
+  const panel = openTask(true, dirty)
+  const link = screen.getByRole('link', { name: '去设置' })
+  fireEvent.click(link)
+  if (dirty) {
+    expect([location.hash, history.state]).toEqual([task, panel])
+    click('继续编辑')
+    expect(screen.getByDisplayValue('草稿')).toBeTruthy()
+    fireEvent.click(link)
+    expect([location.hash, history.state]).toEqual([task, panel])
+    click('放弃修改')
+  }
+  expect(location.hash).toBe('#settings')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await back()
+  await expectTrail(task, ...earlier)
 })

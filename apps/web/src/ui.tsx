@@ -197,7 +197,7 @@ function dialogControls(dialog: HTMLDialogElement) {
 // history.back() completes asynchronously. A second panel may open before its popstate.
 let returningPanel: string | undefined
 
-function panelHistory(path: string, onBack: (stay: () => void) => void) {
+function panelHistory(path: string, onBack: (stay: () => void) => void, opener: Element | null) {
   const previous = history.state?.ospaPanel
   const id = crypto.randomUUID()
   const state = { ...history.state, ospaPanel: { path, id } }
@@ -207,24 +207,38 @@ function panelHistory(path: string, onBack: (stay: () => void) => void) {
   if (previous?.path !== path) push()
   else if (!waiting) history.replaceState(state, '', path)
 
+  // Chrome can clear focus while restoring the fragment after popstate.
+  function restoreFocus() {
+    setTimeout(() => {
+      if (location.href === path && !history.state?.ospaPanel && document.activeElement === document.body &&
+          opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }, 0)
+  }
   function popped() {
     if (location.href !== path || ownsEntry()) return
     if (waiting) {
       waiting = false
       push()
-    } else onBack(push)
+    } else {
+      onBack(push)
+      if (!ownsEntry()) restoreFocus()
+    }
   }
   window.addEventListener('popstate', popped)
-  return () => {
+  function release() {
     window.removeEventListener('popstate', popped)
     // StrictMode or a replacement panel can claim the same entry in this commit.
     queueMicrotask(() => {
       if (location.href !== path || !ownsEntry()) return
       returningPanel = id
-      window.addEventListener('popstate', () => { returningPanel = undefined }, { once: true })
+      window.addEventListener('popstate', () => {
+        returningPanel = undefined
+        restoreFocus()
+      }, { once: true })
       history.back()
     })
   }
+  return { push, release }
 }
 
 type ModalProps = { title: string, onClose: () => void, children: ReactNode, busy?: boolean, side?: boolean }
@@ -234,6 +248,11 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const changed = useRef(false)
+  // StrictMode can run the layout effect again with a panel entry already on top.
+  const [page] = useState(() => {
+    const { ospaPanel, ...rest } = history.state ?? {}
+    return side && ospaPanel ? rest : history.state
+  })
   const mobile = useMobile()
   const back = side && mobile
   const { ask, question } = useQuestion()
@@ -244,6 +263,12 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     if (busy) return
     if (changed.current) discard(onClose)
     else onClose()
+  }
+  function panelLink(event: React.MouseEvent<HTMLDialogElement>) {
+    const link = (event.target as Element).closest('a[href]')
+    if (side && link instanceof HTMLAnchorElement && (!link.target || link.target === '_self') && !link.hasAttribute('download') &&
+      !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
+      link.href !== location.href && link.href.split('#')[0] === location.href.split('#')[0]) return link
   }
   const browserBack = useEffectEvent((stay: () => void) => {
     const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
@@ -259,8 +284,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     const dialog = ref.current!
     const previous = document.activeElement
     const path = location.href
-    const release = side && panelHistory(path, browserBack)
-    const state = history.state
+    const panel = side && panelHistory(path, browserBack, previous)
     if (dialog.showModal) dialog.showModal()
     else dialog.open = true
     const controls = dialogControls(dialog)
@@ -276,23 +300,25 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     function leaving(event: HashChangeEvent) {
       if (!changed.current) return
       event.stopImmediatePropagation()
-      const destination = location.href
-      history.replaceState(state, '', path)
+      // Back can skip the page under a panel. Leave the reached entry intact.
+      history.pushState(page, '', path)
+      if (panel) panel.push()
       if (dialog !== Array.from(document.querySelectorAll('dialog[open]')).at(-1)) return
       discard(() => {
         changed.current = false
-        location.replace(destination)
+        history.go(panel ? -2 : -1)
       })
     }
     window.addEventListener('beforeunload', warn)
     window.addEventListener('hashchange', leaving, true)
     return () => {
-      if (release) release()
+      if (panel) panel.release()
       window.removeEventListener('beforeunload', warn)
       window.removeEventListener('hashchange', leaving, true)
       if (dialog.close) dialog.close()
       else dialog.dispatchEvent(new Event('close'))
-      if (previous instanceof HTMLElement) previous.focus()
+      if (previous instanceof HTMLElement && previous.isConnected &&
+          (!side || document.activeElement === document.body || dialog.contains(document.activeElement))) previous.focus()
     }
   }, [side])
   return createPortal(<dialog ref={ref} className={side ? 'side' : undefined} aria-labelledby={id} aria-modal="true"
@@ -314,14 +340,24 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
         next?.focus()
       }
     }}
+    onClickCapture={event => {
+      if (!changed.current) return
+      const link = panelLink(event)
+      if (!link) return
+      // Ask before the link can close the panel or replace its history entry.
+      event.preventDefault()
+      event.stopPropagation()
+      discard(() => {
+        changed.current = false
+        link.click()
+      })
+    }}
     onClick={event => {
       if ((event.target as HTMLElement).closest('[data-dirty]')) changed.current = true
       event.stopPropagation()
       // A hash link uses the panel's entry for its destination, even if it also closes the panel.
-      const link = (event.target as Element).closest('a[href]')
-      if (side && link instanceof HTMLAnchorElement && (!link.target || link.target === '_self') && !link.hasAttribute('download') &&
-        !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
-        link.href !== location.href && link.href.split('#')[0] === location.href.split('#')[0]) {
+      const link = panelLink(event)
+      if (link) {
         event.preventDefault()
         location.replace(link.href)
       }
