@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { dayName, duration, hours, planDay, range } from './dates'
+import { dayName, duration, hours, planDay, range, time } from './dates'
 import { dayLimit, weekLimit } from './limits'
 
 afterEach(() => { vi.useRealTimers() })
@@ -13,6 +13,9 @@ it('整刻钟可以用小数小时，其他时长保留分钟', () => {
 
 it('按上海时间显示起止时刻', () => {
   expect(range('2027-01-05T03:30:00Z', '2027-01-05T12:00:00+08:00')).toBe('11:30–12:00')
+  expect(range('2027-01-05T01:00:00Z', '2027-01-05T09:30:00+08:00')).toBe('9:00–9:30')
+  expect(time('2027-01-04T16:00:00Z')).toBe('0:00')
+  expect(time('2027-01-05T00:05:00+08:00')).toBe('0:05')
 })
 
 it('按上海日期区分昨天、今天和明天，其余日期带星期', () => {

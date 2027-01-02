@@ -200,8 +200,7 @@ function Day({ date, blocks, weekend }: { date: string, blocks: Block[], weekend
     if (!block.allDay) {
       total += Math.max(0, end - Math.max(until, start))
       until = Math.max(until, end)
-      label = range(new Date(start).toISOString(), new Date(end).toISOString())
-      if (end === next) label = label.replace('–00:00', '–24:00')
+      label = range(start, end === next ? '24:00' : end)
     }
     return <li key={block.id}><span>{label}</span><span>{titleOf(block)}</span></li>
   })

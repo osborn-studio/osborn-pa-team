@@ -160,10 +160,10 @@ it.each(['今天', '明天'])('%s的空档先返回时只显示预选时间，�
     expect(screen.getByText('比平时慢，还在读取')).toBeTruthy()
     await act(async () => finish())
     expect(screen.queryByText('比平时慢，还在读取')).toBeNull()
-    expect(times.getByRole('radio', { name: '今天 09:00–10:00' })).toBeTruthy()
+    expect(times.getByRole('radio', { name: '今天 9:00–10:00' })).toBeTruthy()
     refreshing = true
     act(() => { window.dispatchEvent(new Event('data-changed')) })
-    for (const day of ['今天', '明天']) expect(times.getByRole('radio', { name: day + ' 09:00–10:00' })).toBeTruthy()
+    for (const day of ['今天', '明天']) expect(times.getByRole('radio', { name: day + ' 9:00–10:00' })).toBeTruthy()
     expect(screen.queryByText('正在读取空档')).toBeNull()
   } finally {
     vi.useRealTimers()
@@ -183,9 +183,9 @@ it('一天出错后等另一天返回，再显示可用空档和重试入口', a
   expect(screen.queryByText(/没有读到今天的空档/)).toBeNull()
   await act(async () => finish())
   expect(screen.getByText(/没有读到今天的空档/)).toBeTruthy()
-  expect(screen.getByRole('radio', { name: '明天 09:00–09:30' })).toBeTruthy()
+  expect(screen.getByRole('radio', { name: '明天 9:00–9:30' })).toBeTruthy()
   await click('重新读取')
-  expect(screen.getByRole('radio', { name: '明天 09:00–09:30' })).toBeTruthy()
+  expect(screen.getByRole('radio', { name: '明天 9:00–9:30' })).toBeTruthy()
 })
 
 it('给任务选空档也能用别的时长排两小时，切回固定时长隐藏数字框', async () => {
@@ -193,11 +193,11 @@ it('给任务选空档也能用别的时长排两小时，切回固定时长隐�
   fake({ 'GET /api/today': agenda, 'POST /api/tasks': () => task, 'POST /api/blocks': post })
   render(<Launcher title={task.title} />)
   await click('新建')
-  fireEvent.click(await screen.findByRole('radio', { name: '明天 09:00–09:30' }))
+  fireEvent.click(await screen.findByRole('radio', { name: '明天 9:00–9:30' }))
   expect(screen.queryByLabelText('时长（分钟）')).toBeNull()
   choose('别的时长')
   fill('时长（分钟）', '120')
-  expect(screen.getByRole('radio', { name: '明天 09:00–11:00', checked: true })).toBeTruthy()
+  expect(screen.getByRole('radio', { name: '明天 9:00–11:00', checked: true })).toBeTruthy()
   choose('1.5 小时')
   expect(screen.queryByLabelText('时长（分钟）')).toBeNull()
   choose('别的时长')
@@ -231,7 +231,7 @@ it('跨天的只读时间写出两天的日期', async () => {
   fake({})
   render(<Launcher block={{ ...busy, busyOnly: true, end: tomorrow + 'T01:00:00+08:00' }} />)
   await click('新建')
-  expect(screen.getByText('今天 10:00 至 明天 01:00')).toBeTruthy()
+  expect(screen.getByText('今天 10:00 至 明天 1:00')).toBeTruthy()
 })
 
 it('排时间时数字日期前留空格，提示和按钮一致', async () => {
@@ -302,7 +302,7 @@ it('截止日期跟随选择的日期，手动清空后保持为空，未排期�
   await click('新建')
   expect(screen.getByText(/截止今天/)).toBeTruthy()
   fill('任务名称', task.title)
-  fireEvent.click(await screen.findByRole('radio', { name: '明天 09:00–09:30' }))
+  fireEvent.click(await screen.findByRole('radio', { name: '明天 9:00–9:30' }))
   fireEvent.click(screen.getByText(/更多设置/))
   expect(screen.getByDisplayValue(tomorrow)).toBeTruthy()
   fill('截止日期', date)
@@ -619,12 +619,14 @@ it('时间按 15 分钟对齐，变更时长后不再把过短的空档列为可
   choose('1 小时')
   expect(screen.queryByRole('radio', { name: /今天 11:30/ })).toBeNull()
   expect(screen.queryByRole('radio', { name: /明天 14:00/ })).toBeNull()
-  expect(screen.getByRole('radio', { name: '明天 09:00–10:00' })).toBeTruthy()
+  expect(screen.getByRole('radio', { name: '明天 9:00–10:00' })).toBeTruthy()
   choose('别的时间')
   const start = screen.getByRole<HTMLSelectElement>('combobox', { name: '几点开始' })
   expect(start.value).toBe('12:00')
-  expect(Array.from(start.options, option => option.text)).toEqual(Array.from({ length: 96 }, (_, i) =>
+  expect(Array.from(start.options, option => option.value)).toEqual(Array.from({ length: 96 }, (_, i) =>
     String(Math.floor(i / 4)).padStart(2, '0') + ':' + ['00', '15', '30', '45'][i % 4]))
+  expect(Array.from(start.options, option => option.text)).toEqual(Array.from({ length: 96 }, (_, i) =>
+    Math.floor(i / 4) + ':' + ['00', '15', '30', '45'][i % 4]))
   expect(post).not.toHaveBeenCalled()
 })
 
@@ -658,9 +660,9 @@ it('目标默认留一小时，未授权写入日历时不承诺同步，也不�
   expect(screen.getByRole('radio', { name: '1 小时', checked: true })).toBeTruthy()
   expect(screen.getByText('今天到期')).toBeTruthy()
   expect(screen.queryByText(/飞书/)).toBeNull()
-  fireEvent.click(await screen.findByRole('radio', { name: '明天 09:00–10:00' }))
+  fireEvent.click(await screen.findByRole('radio', { name: '明天 9:00–10:00' }))
   expect(screen.getByText(/这个时间在截止日期/)).toBeTruthy()
-  await click('排到明天 09:00–10:00')
+  await click('排到明天 9:00–10:00')
   await waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(post).toHaveBeenCalledWith({ goalId: goal.id, ...when(tomorrow, '09:00', '10:00'), visibility: goal.visibility },
     expect.anything(), expect.anything())

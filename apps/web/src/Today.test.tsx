@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Block, Goal, Link, Task, Today } from '@ospa/contract'
 import { App } from './App'
+import { refresh } from './api'
 import { addDays, today } from './dates'
 import { fake, list, me, now, other, self } from './fake'
 
@@ -93,6 +94,88 @@ async function show(data: Partial<Today>, routes: Parameters<typeof fake>[0] = {
 async function click(name: string | RegExp, role = 'button') {
   await act(async () => { fireEvent.click(screen.getByRole(role, { name })) })
 }
+
+it('今日等最后一条关联记录返回再显示首项、结束今天和日程', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  let finish!: () => void
+  const read = vi.fn(() => new Promise(resolve => { finish = () => resolve(due) }))
+  await show({ blocks: [{ ...running, task: link(due) }, { ...next, task: link(late) }], goals: [goal] }, {
+    ['GET /api/tasks/' + due.id]: read,
+    ['GET /api/tasks/' + late.id]: () => ({ ...late, status: 'done' }),
+  })
+  expect(read).toHaveBeenCalledOnce()
+  expect(screen.getByText('正在读取').parentElement?.querySelector('.skeleton')).toBeTruthy()
+  expect(screen.queryByRole('region', { name: '先做这件' })).toBeNull()
+  expect(screen.queryByRole('link', { name: '结束今天' })).toBeNull()
+  expect(screen.queryByRole('list', { name: '今天的安排' })).toBeNull()
+  await act(async () => finish())
+  expect(screen.queryByText('正在读取')).toBeNull()
+  const first = within(screen.getByRole('region', { name: '先做这件' }))
+  expect(first.getByText('属于「发布新版」，重要且紧急，1 月 8 日截止，任务完成 2/5。还剩 1 小时 10 分钟。')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '结束今天' })).toBeTruthy()
+  const line = within(screen.getByRole('list', { name: '今天的安排' }))
+  expect(line.getByText('今天到期')).toBeTruthy()
+  expect(line.getByRole('checkbox', { name: '取消完成安排：' + next.title, checked: true })).toBeTruthy()
+})
+
+it('今日已有关联项时立即显示，不额外读取', async () => {
+  const read = vi.fn()
+  await show({ blocks: [{ ...running, task: link(due), goal: link(goal) }], dueTasks: [due], focus: goal }, {
+    ['GET /api/tasks/' + due.id]: read, ['GET /api/goals/' + goal.id]: read,
+  })
+  expect(read).not.toHaveBeenCalled()
+  expect(screen.queryByText('正在读取')).toBeNull()
+  expect(screen.getByRole('heading', { name: running.title })).toBeTruthy()
+})
+
+it('今日补读最多等一秒，迟到的结果随下次刷新显示，不挪动首项', async () => {
+  let finish!: () => void
+  await show({ blocks: [{ ...running, task: link(due) }] }, {
+    ['GET /api/tasks/' + due.id]: () => new Promise(resolve => { finish = () => resolve(due) }),
+  })
+  await act(async () => { await vi.advanceTimersByTimeAsync(999) })
+  expect(screen.getByText('正在读取')).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: running.title })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(screen.queryByText('正在读取')).toBeNull()
+  const first = screen.getByRole('region', { name: '先做这件' })
+  expect(within(first).getByRole('heading', { name: running.title })).toBeTruthy()
+  const before = first.textContent
+  await act(async () => finish())
+  expect(first.textContent).toBe(before)
+  expect(screen.queryByText('今天到期')).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(59_000) })
+  expect(first.textContent).toContain('属于「发布新版」')
+  expect(screen.getByText('今天到期')).toBeTruthy()
+})
+
+it('今日刷新新增关联项时保留页面，补读后更新安排', async () => {
+  let finish!: () => void
+  const load = vi.fn().mockReturnValueOnce({ ...empty, blocks: [running] })
+    .mockReturnValue({ ...empty, blocks: [{ ...running, task: link(due) }] })
+  const read = vi.fn(() => new Promise(resolve => { finish = () => resolve(due) }))
+  await show({}, { 'GET /api/today': load, ['GET /api/tasks/' + due.id]: read })
+  const close = screen.getByRole('link', { name: '结束今天' })
+  await act(async () => refresh())
+  expect(read).toHaveBeenCalledOnce()
+  expect(screen.queryByText('正在读取')).toBeNull()
+  expect(screen.getByRole('link', { name: '结束今天' })).toBe(close)
+  await act(async () => finish())
+  expect(screen.getByText('今天到期')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '结束今天' })).toBe(close)
+})
+
+it.each(['网络中断', '无权读取'])('关联项%s，今日立即显示原安排', async reason => {
+  const read = vi.fn(() => {
+    if (reason === '网络中断') throw new Error(reason)
+    return Response.json({ error: { code: 'forbidden', message: reason } }, { status: 403 })
+  })
+  await show({ blocks: [{ ...running, task: link(due) }] }, { ['GET /api/tasks/' + due.id]: read })
+  expect(read).toHaveBeenCalledOnce()
+  expect(screen.queryByText('正在读取')).toBeNull()
+  expect(screen.getByRole('heading', { name: running.title })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '结束今天' })).toBeTruthy()
+})
 
 it.each([
   { blocks: [next, running], dueTasks: [late, due], title: running.title, why: '正在进行 10:00–11:30' },
@@ -514,6 +597,7 @@ it('已结束的安排只用复选框完成，更新版本后可取消完成', a
     },
   })
   expect(screen.getByText('已结束')).toBeTruthy()
+  expect(screen.getByText('9:00–10:00')).toBeTruthy()
   expect(screen.queryByRole('button', { name: '完成' })).toBeNull()
   await click('完成安排：' + running.title, 'checkbox')
   await act(async () => {

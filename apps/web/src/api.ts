@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react'
 import { ApiError, endpoints, type Endpoints } from '@ospa/contract'
 
 type Route = keyof Endpoints
@@ -21,7 +21,9 @@ export function message(error: unknown) {
 async function send(path: string, init: RequestInit) {
   const response = await fetch(path, init)
   if (response.status === 401) {
-    if (!init.signal?.aborted && path !== '/api/me') window.dispatchEvent(new Event('signed-out', { cancelable: true }))
+    if (!init.signal?.aborted && path !== '/api/me') {
+      window.dispatchEvent(new CustomEvent('signed-out', { detail: 'expired' }))
+    }
     throw new RequestError({ code: 'unauthorized', message: '登录已过期，请重新登录。' })
   }
   if (!response.ok) {
@@ -116,7 +118,10 @@ export function refresh() {
   window.dispatchEvent(new Event('data-changed'))
 }
 
+export const LoadDialog = createContext<RefObject<HTMLDialogElement | null> | null>(null)
+
 export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll = false } = {}) {
+  const owner = useContext(LoadDialog)
   const key = JSON.stringify([route, options ?? {}])
   const [state, setState] = useState<{ key: string, data?: Result<R>, error?: string }>({ key })
   const [tick, setTick] = useState(0)
@@ -140,10 +145,10 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll =
           pending = apply
           return
         }
-        // A refreshed list can remove the row that owns an open editor.
+        // Protect the row that owns the editor, but let the editor refresh its own options.
         const selector = poll ? 'dialog[open]' : 'dialog[open][data-unsaved]'
         const dialog = state.key === key && state.data !== undefined &&
-          Array.from(document.querySelectorAll(selector)).find(element => element !== closed?.target)
+          Array.from(document.querySelectorAll(selector)).find(element => element !== closed?.target && element !== owner?.current)
         if (dialog) dialog.addEventListener('close', apply, { once: true, signal })
         else setState({ key, data })
       }
@@ -178,7 +183,7 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll =
       controller.abort()
       clearInterval(timer)
     }
-  }, [route, key, tick, poll])
+  }, [route, key, tick, poll, owner])
 
   return {
     data: key === state.key ? state.data : undefined,

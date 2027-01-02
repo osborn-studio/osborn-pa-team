@@ -1,10 +1,10 @@
-import { useContext, useState, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useEffect, useEffectEvent, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Block, FreeSlot, Goal, KeyResult, Task, Today as Day, Visibility } from '@ospa/contract'
 import { refresh, request, useLoad } from './api'
 import {
   addDays, calendarDate, dayName, duration, hours, monday, monthDay, period, quadrants, range, shanghai, time, weekday,
 } from './dates'
-import { DoneCheck, isDone, useDone, useLinked, type Lookup } from './done'
+import { DoneCheck, isDone, useDone, useLinkedState, type Lookup } from './done'
 import { Icon } from './icons'
 import { dayLayout, hour } from './lanes'
 import { weekLimit } from './limits'
@@ -12,7 +12,7 @@ import { CheckinForm, confidence } from './OkrForm'
 import { ReviewButton } from './ProjectForm'
 import { BlockButton, calendarNames, editable, link, ScheduleButton, ScheduleDialog, span, SyncFailure, titleOf } from './Schedule'
 import { DueStatus, dueText } from './status'
-import { Chips, Dialog, Empty, Load, Notify, SaveButton, Status, useMe, useMobile, useNow, useWrite } from './ui'
+import { Chips, Dialog, Empty, Load, Notify, Reading, SaveButton, Status, useMe, useMobile, useNow, useWrite } from './ui'
 import { GoalButton, TaskButton } from './WorkForm'
 
 type Work = Goal | Task
@@ -44,7 +44,7 @@ function minutes(slot: FreeSlot) {
 function plannedLater(task: Task, date: string) {
   if (!task.nextBlockAt) return
   const day = shanghai(task.nextBlockAt).slice(0, 10)
-  if (day > date) return '已排到' + dayName(day) + ' ' + time(task.nextBlockAt).replace(/^0/, '')
+  if (day > date) return '已排到' + dayName(day) + ' ' + time(task.nextBlockAt)
 }
 
 function goalFacts(goal: Goal, date: string, row = false) {
@@ -338,7 +338,7 @@ function TimeLine({ layout, lookup, slots, tasks, scheduled, now, mobile }: {
     const offset = clock < start * 60 ? 'today-before' : clock > end * 60 ? 'today-after' : ''
     rows.push({ top: clock, row: <li key="now" className={'today-now ' + offset}
       style={mobile || offset ? undefined : { top: position(clock) }}>
-      <span><span className="sr">现在 </span>{time(new Date(now).toISOString())}</span>
+      <span><span className="sr">现在 </span>{time(now)}</span>
     </li> })
   }
   for (const { gap, top, room, drawTop, height } of gaps) {
@@ -466,6 +466,26 @@ function Watch({ data, now, team }: WatchProps & { team?: ReturnType<typeof useL
   </section>
 }
 
+function useTodayLinks(data: Day, blocks: Block[]) {
+  const { dueTasks, goals, focus } = data
+  const { lookup, pending } = useLinkedState(blocks, [...dueTasks, ...goals, ...(focus ? [focus] : [])])
+  const [waiting, setWaiting] = useState(pending)
+  const [fallback, setFallback] = useState<{ data: Day, lookup: Lookup }>()
+  // 超时后随下次今日刷新再展示迟到的记录，避免移动手指下的按钮。
+  const showPartial = useEffectEvent(() => {
+    setFallback({ data, lookup })
+    setWaiting(false)
+  })
+  useEffect(() => {
+    if (!waiting) return
+    if (!pending) return setWaiting(false)
+    const timer = setTimeout(showPartial, 1000)
+    return () => clearTimeout(timer)
+  }, [waiting, pending])
+  if (waiting) return
+  return fallback?.data === data ? fallback.lookup : lookup
+}
+
 function TodayContent({ data }: { data: Day }) {
   const me = useMe()
   const now = useNow()
@@ -478,7 +498,8 @@ function TodayContent({ data }: { data: Day }) {
   const tasks = [...data.dueTasks].sort(byDue)
   // 以分钟分栏，短安排至少画 24 分钟。统计时仍按实际起止时间合并。
   const layout = dayLayout(date, data.blocks.filter(b => b.status !== 'cancelled'), 60, minDrawMinutes)
-  const lookup = useLinked(layout.active, [...tasks, ...goals, ...(focus ? [focus] : [])])
+  const lookup = useTodayLinks(data, layout.active)
+  if (!lookup) return <Reading />
   const slots = available(data.freeSlots, now)
   const mine = layout.active.filter(b => b.owner.id === me.id && !b.busyOnly && b.source === 'app')
   const coming = mine.filter(b => Date.parse(b.end) > now && !isDone(b, lookup))

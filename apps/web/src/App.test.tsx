@@ -149,6 +149,7 @@ it('列表读取遇到 401 时只提示一次，关闭可继续写，再次过�
     return url.searchParams.has('period') ? objectives() : list()
   } }, '?org=team#okr')
   const field = await editObjective()
+  await waitFor(() => expect(within(screen.getByRole('dialog')).queryAllByText('正在读取')).toHaveLength(0))
   expiredSession = true
   await act(async () => refresh())
   const dialog = screen.getByRole('dialog', loginPrompt)
@@ -162,16 +163,51 @@ it('列表读取遇到 401 时只提示一次，关闭可继续写，再次过�
   fireEvent.change(field, { target: { value: '补充后的目标' } })
   await act(async () => refresh())
   expect(screen.getByRole('dialog', loginPrompt)).not.toBe(dialog)
+  expect(screen.getByText('没有读到上级目标和关键结果')).toBeTruthy()
   objectives.mockClear()
   expiredSession = false
   await act(async () => { window.dispatchEvent(new Event('focus')) })
   expect(screen.queryByRole('dialog', loginPrompt)).toBeNull()
   expect(screen.getByDisplayValue('补充后的目标')).toBe(field)
   expect(objectives).toHaveBeenCalledOnce()
+  expect(screen.queryByText('没有读到上级目标和关键结果')).toBeNull()
+  expect(screen.getByText('没有读到OKR')).toBeTruthy()
+  await click('取消')
+  await click('放弃修改')
   expect(screen.queryByText('没有读到OKR')).toBeNull()
+  expect(objectives).toHaveBeenCalledOnce()
+})
+
+function chromeWindowOrder() {
+  // When window is the target, Chrome runs listeners in registration order even for capture.
+  function options(type: string, value?: boolean | AddEventListenerOptions) {
+    if (!['signed-out', 'hashchange', 'popstate'].includes(type)) return value
+    return typeof value === 'object' ? { ...value, capture: false } : false
+  }
+  const add = window.addEventListener.bind(window)
+  const remove = window.removeEventListener.bind(window)
+  vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, opts) =>
+    add(type, listener, options(type, opts)))
+  vi.spyOn(window, 'removeEventListener').mockImplementation((type, listener, opts) =>
+    remove(type, listener, options(type, opts)))
+}
+
+it('按 Chrome 的监听顺序，保存任务遇到 401 时保留原表单和草稿', async () => {
+  chromeWindowOrder()
+  fake({ 'POST /api/tasks': expired }, '#tasks')
+  render(<App />)
+  await click('新建任务')
+  const field = screen.getByLabelText('任务名称')
+  fireEvent.change(field, { target: { value: '写了一半的任务' } })
+  await click('保存任务')
+  const prompt = await screen.findByRole('dialog', loginPrompt)
+  fireEvent.click(within(prompt).getByRole('button', { name: '关闭' }))
+  expect(screen.getByDisplayValue('写了一半的任务')).toBe(field)
+  expect(document.activeElement).toBe(field)
 })
 
 it.each(['本人', '另一人'])('验身遇到 401 也保护草稿，页面再次可见时按身份恢复（%s）', async who => {
+  chromeWindowOrder()
   let account: typeof me | null = me
   fake({ 'GET /api/me': () => account ?? expired() }, '#okr')
   const field = await editObjective()
@@ -180,8 +216,9 @@ it.each(['本人', '另一人'])('验身遇到 401 也保护草稿，页面再�
   window.addEventListener('signed-out', signedOut, { once: true })
   account = null
   await visible()
-  expect(signedOut).toHaveBeenCalledWith(expect.objectContaining({ cancelable: true, defaultPrevented: true }))
+  expect(signedOut).toHaveBeenCalledOnce()
   expect(screen.getByRole('dialog', loginPrompt)).toBeTruthy()
+  expect(screen.getByDisplayValue('写了一半的目标')).toBe(field)
   account = who === '本人' ? me : { ...me, ...other }
   await visible()
   expect(screen.queryByRole('dialog', loginPrompt)).toBeNull()
@@ -195,6 +232,7 @@ it.each(['本人', '另一人'])('验身遇到 401 也保护草稿，页面再�
 })
 
 it('登录过期后可以主动放弃修改回到登录页', async () => {
+  chromeWindowOrder()
   const read = vi.fn().mockReturnValue(list())
   fake({ 'GET /api/objectives': read }, '#okr')
   await editObjective()
@@ -221,6 +259,38 @@ it('未写入内容的表单不拦截登录过期', async () => {
 async function click(name: string | RegExp) {
   fireEvent.click(await screen.findByRole('button', { name }))
 }
+
+it.each([
+  { open: '新建', label: '任务名称' },
+  { open: /^整理反馈/, label: '安排名称' },
+])('按 Chrome 的监听顺序，跨页和同页后退后继续编辑保留侧栏、草稿和焦点（$label）', async ({ open, label }) => {
+  chromeWindowOrder()
+  fake({}, '#more')
+  history.pushState(null, '', '#cal')
+  render(<App />)
+  await click(open)
+  const panel = screen.getByRole('dialog')
+  const entry = history.state
+  expect(entry.ospaPanel).toBeTruthy()
+  const field = within(panel).getByLabelText(label)
+  field.focus()
+  fireEvent.change(field, { target: { value: '未完成的草稿' } })
+  for (const steps of [2, 1]) {
+    history.go(-steps)
+    const stay = await screen.findByRole('button', { name: '继续编辑' })
+    // Let Shell's deferred hashchange handler run while the question is still open.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(location.hash).toBe('#cal')
+    expect(document.activeElement).toBe(stay)
+    fireEvent.click(stay)
+    expect(location.hash).toBe('#cal')
+    expect(history.state).toEqual(entry)
+    expect(screen.getByRole('link', { name: '排期', current: 'page' })).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBe(panel)
+    expect(screen.getByDisplayValue('未完成的草稿')).toBe(field)
+    expect(document.activeElement).toBe(field)
+  }
+})
 
 it.each(['允许', '拒绝'])('命令行确认码和设备名称核对后可%s登录', async label => {
   const code = 'ABCD-EFGH'

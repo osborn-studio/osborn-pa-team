@@ -14,8 +14,14 @@ export function shanghai(instant: string | number) {
   return new Date(new Date(instant).getTime() + 8 * 3_600_000).toISOString().slice(0, 16)
 }
 export const today = () => shanghai(Date.now()).slice(0, 10)
-export const time = (instant: string) => shanghai(instant).slice(11)
-export const range = (start: string, end: string) => time(start) + '–' + time(end)
+export const timeValue = (instant: string | number) => shanghai(instant).slice(11)
+
+// 表单值保留 HH:mm，显示时只去掉小时的首个零。
+export function time(value: string | number) {
+  const clock = typeof value === 'string' && /^\d\d:\d\d$/.test(value) ? value : timeValue(value)
+  return clock.replace(/^0/, '')
+}
+export const range = (start: string | number, end: string | number) => time(start) + '–' + time(end)
 export const addDays = (date: string, n: number) => new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10)
 export const monday = (date: string) => addDays(date, -((new Date(date).getUTCDay() + 6) % 7))
 export const period = (date: string) => date.slice(0, 4) + 'Q' + Math.ceil(Number(date.slice(5, 7)) / 3)

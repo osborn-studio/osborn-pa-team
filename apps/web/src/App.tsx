@@ -74,7 +74,8 @@ export function App() {
     let interrupted = false
     function signOut(event?: Event) {
       active?.abort()
-      if (event?.defaultPrevented && signedIn) {
+      const expired = event instanceof CustomEvent && event.detail === 'expired'
+      if (expired && signedIn && document.querySelector('dialog[open][data-unsaved]')) {
         interrupted = true
         setShowExpired(true)
         return
@@ -117,7 +118,7 @@ export function App() {
         if (controller.signal.aborted) return
         if (!(err instanceof RequestError && err.detail.code === 'unauthorized')) return setError(message(err))
         if (signedIn) {
-          window.dispatchEvent(new Event('signed-out', { cancelable: true }))
+          window.dispatchEvent(new CustomEvent('signed-out', { detail: 'expired' }))
           return
         }
         signOut()

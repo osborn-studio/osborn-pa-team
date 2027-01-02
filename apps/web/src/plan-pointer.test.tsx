@@ -182,6 +182,8 @@ it('清单中的任务给出重叠、超过截止日和过去的提醒，仍可�
   const source = { kind: 'pool', item: task, length: 30 } as const
   render(page(source))
   fireEvent.pointerDown(screen.getByRole('button'), mouse)
+  fireEvent.pointerMove(window, { ...mouse, clientY: 100 })
+  expect(screen.getByText('周二 9:00–9:30')).toBeTruthy()
   fireEvent.pointerMove(window, { ...mouse, clientY: 190 })
   expect(screen.getByText('周二 10:30–11:00')).toBeTruthy()
   expect(screen.getByText('和「评审」时间重叠')).toBeTruthy()

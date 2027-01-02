@@ -1,6 +1,6 @@
 import { useState, type PointerEvent } from 'react'
 import type { FreeSlot } from '@ospa/contract'
-import { addDays, monday, monthDay, range, shanghai, weekday } from './dates'
+import { addDays, monday, monthDay, range, time, weekday } from './dates'
 import { overlap, slotAt } from './drag'
 import { hour } from './lanes'
 import { Entry, Gaps, type Day, type Plan } from './plan-entry'
@@ -94,9 +94,9 @@ export function Grid({ days, plan, scale }: { days: Day[], plan: Plan, scale: Sc
     </>}
     <div className="plan-hours" style={{ height: (last - first) * pixels }}>
       {Array.from({ length: last - first + 1 }, (_, i) =>
-        <span key={i} style={{ top: i * pixels }}>{String(i + first).padStart(2, '0')}:00</span>)}
+        <span key={i} style={{ top: i * pixels }}>{i + first}:00</span>)}
       {current !== undefined && current >= first && current < last &&
-        <strong style={{ top: (current - first) * pixels }}>{shanghai(plan.now).slice(11)}</strong>}
+        <strong style={{ top: (current - first) * pixels }}>{time(plan.now)}</strong>}
     </div>
     {days.map((day, i) => <Column key={i} day={day} plan={plan} scale={scale} />)}
   </div>

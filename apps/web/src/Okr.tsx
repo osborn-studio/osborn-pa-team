@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import type { KeyResult, Objective } from '@ospa/contract'
 import { refresh, request, useLoad } from './api'
-import { dateLabel, period, shanghai, today } from './dates'
+import { dateLabel, period, shanghai, time, today } from './dates'
 import { Icon } from './icons'
 import {
   CheckinForm, confidence, ObjectiveForm, OkrButton, PeriodPicker, ResultForm, statuses, visibilityText,
@@ -86,7 +86,7 @@ function ResultDetail({ result, edit }: { result: KeyResult, edit: () => void })
     <ul className="goals-list">{records?.slice(0, showAll ? undefined : 10).map(c => <li className="li" key={c.id}>
       <div className="bd">
         <div className="m">
-          <time dateTime={c.createdAt}>{shanghai(c.createdAt).replace('T', ' ')}</time>
+          <time dateTime={c.createdAt}>{shanghai(c.createdAt).slice(0, 10)} {time(c.createdAt)}</time>
           <span>{c.person.id === me.id ? '你' : c.person.name}</span>
           <span>{confidence[c.confidence]}</span>
           {c.value !== null && <b>{result.metric === 'done' ? (c.value ? '已完成' : '还没完成') : c.value + result.unit}</b>}

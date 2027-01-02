@@ -157,13 +157,13 @@ it('有清晨安排时按实际起点预览，离开列时隐藏，同一格内�
   await ready()
   const column = document.querySelector('[data-day="' + date + '"]')!
   fireEvent.pointerMove(column, { ...mouse, buttons: 0, clientY: 180 })
-  expect(screen.getByText('09:00–09:30')).toBeTruthy()
+  expect(screen.getByText('9:00–9:30')).toBeTruthy()
   fireEvent.pointerLeave(column)
-  expect(screen.queryByText('09:00–09:30')).toBeNull()
+  expect(screen.queryByText('9:00–9:30')).toBeNull()
   fireEvent.pointerDown(column, { ...mouse, clientY: 180 })
   fireEvent.pointerUp(column, { ...mouse, clientY: 181 })
   fireEvent.click(column, { clientY: 181 })
-  expectDraft(date, '09:00–09:30')
+  expectDraft(date, '9:00–9:30')
 })
 
 it('拖出原列取消选取，在另一列松开不预览也不新建', async () => {
@@ -192,9 +192,9 @@ it('右键和中键不新建，移到已有安排时隐藏预览，点击只打�
   }
   expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.pointerMove(column, { ...mouse, buttons: 0, clientY: 0 })
-  expect(screen.getByText('09:00–09:30')).toBeTruthy()
+  expect(screen.getByText('9:00–9:30')).toBeTruthy()
   fireEvent.pointerOver(block, { ...mouse, clientY: 60 })
-  expect(screen.queryByText('09:00–09:30')).toBeNull()
+  expect(screen.queryByText('9:00–9:30')).toBeNull()
   fireEvent.click(within(block).getByText('10:00–11:00'))
   expect(screen.getByRole('dialog', { name: own.title })).toBeTruthy()
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
@@ -218,12 +218,12 @@ it('展开全天后能选晚间和午夜前半小时，换周和切到日视图�
   fake({ 'GET /api/blocks': () => list() }, '#cal')
   render(<App />)
   await click('显示全天 24 小时')
-  expect(screen.getByText('01:00')).toBeTruthy()
+  expect(screen.getByText('1:00')).toBeTruthy()
   expect(screen.getByText('23:00')).toBeTruthy()
   expect(document.querySelector<HTMLElement>('.plan-hours')!.style.height).toBe(24 * 60 + 'px')
   const first = columns()[0]!
   fireEvent.pointerOver(first, { ...mouse, buttons: 0, clientY: 0 })
-  expect(screen.getByText('00:00–00:30')).toBeTruthy()
+  expect(screen.getByText('0:00–0:30')).toBeTruthy()
   fireEvent.click(first, { clientY: 20.5 * 60 })
   const dialog = expectDraft(monday(date), '20:30–21:00')
   fireEvent.click(dialog.getByRole('button', { name: '关闭' }))
@@ -233,10 +233,10 @@ it('展开全天后能选晚间和午夜前半小时，换周和切到日视图�
   await screen.findByText('23:00')
   const column = columns()[0]!
   fireEvent.pointerMove(column, { ...mouse, buttons: 0, clientY: 23.75 * 60 })
-  expect(screen.getByText('23:30–00:00')).toBeTruthy()
+  expect(screen.getByText('23:30–0:00')).toBeTruthy()
   expect(column.querySelector<HTMLElement>('.plan-preview')!.style.height).toBe('30px')
   fireEvent.click(column, { clientY: 23.75 * 60 })
-  expectDraft(addDays(date, 7), '23:30–00:00')
+  expectDraft(addDays(date, 7), '23:30–0:00')
   await click('关闭')
   await click('只看工作时间')
   expect(screen.queryByText('23:00')).toBeNull()
@@ -249,7 +249,7 @@ it('电脑月视图点空白在当天快速新建，点日期切到日视图', a
   const day = addDays(date, date.endsWith('01') ? 1 : -1)
   const number = await screen.findByRole('button', { name: monthDay(day) + '，0 件安排' })
   fireEvent.click(number.parentElement!)
-  const dialog = expectDraft(day, '09:00–09:30')
+  const dialog = expectDraft(day, '9:00–9:30')
   fireEvent.click(dialog.getByRole('button', { name: '关闭' }))
   const current = screen.getByRole('button', { name: monthDay(date) + '，3 件安排' })
   expect(current.getAttribute('aria-current')).toBe('date')
@@ -364,7 +364,7 @@ it('周末全天日程逐日堆叠，结束日不占位，小时列只放定时�
   const hidden = screen.getByRole('button', { name: /忙碌.*全天/ })
   expect(hidden.closest('.plan-allday')).toBe(events[1]!.closest('.plan-allday'))
   expect(document.querySelectorAll('[data-day] .plan-entry')).toHaveLength(1)
-  expect(screen.queryByText('01:00')).toBeNull()
+  expect(screen.queryByText('1:00')).toBeNull()
   expect(screen.getByText('飞书日程，只读')).toBeTruthy()
   expect(hidden.getAttribute('aria-label')).not.toMatch(/飞书|谷歌|任务/)
   fireEvent.click(hidden)
@@ -529,11 +529,11 @@ it('日历拖动和写入期间暂停自动刷新，写入结束后恢复', asyn
   const column = block.closest<HTMLElement>('[data-day]')!
   const clientX = column.getBoundingClientRect().left + 20
   fireEvent.pointerMove(column, { ...mouse, buttons: 0, clientX, clientY: 0 })
-  expect(screen.getByText('09:00–09:30')).toBeTruthy()
+  expect(screen.getByText('9:00–9:30')).toBeTruthy()
   fireEvent.pointerDown(block, { ...mouse, clientX, clientY: 65 })
   fireEvent.pointerMove(column, { ...mouse, clientX, clientY: 5 })
-  expect(screen.queryByText('09:00–09:30')).toBeNull()
-  expect(column.querySelector('.plan-preview')?.textContent).toBe('09:00–10:00')
+  expect(screen.queryByText('9:00–9:30')).toBeNull()
+  expect(column.querySelector('.plan-preview')?.textContent).toBe('9:00–10:00')
   await advance()
   expect(load).toHaveBeenCalledOnce()
   fireEvent.pointerUp(column, { ...mouse, clientX, clientY: 5 })
@@ -541,7 +541,7 @@ it('日历拖动和写入期间暂停自动刷新，写入结束后恢复', asyn
   expect(column.textContent).toContain('正在保存')
   fireEvent.pointerMove(column, { ...mouse, clientY: 60 })
   fireEvent.click(column, { clientY: 60 })
-  expect(screen.queryByText('09:00–09:30')).toBeNull()
+  expect(screen.queryByText('9:00–9:30')).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
 
   await advance()
@@ -749,10 +749,10 @@ it('周末跨夜按上海午夜拆分，取消的时间不占位', async () => {
   fake({ 'GET /api/blocks': () => list<Block>(overnight, { ...own, id: crypto.randomUUID(), title: '已取消会议', status: 'cancelled' }) }, '#cal')
   render(<App />)
   await ready()
-  expect(screen.getAllByRole('button', { name: /整理材料.*23:20–01:00/ }).map(b =>
+  expect(screen.getAllByRole('button', { name: /整理材料.*23:20–1:00/ }).map(b =>
     b.closest<HTMLElement>('[data-day]')!.dataset.day)).toEqual([fri, sat])
   expect(screen.queryByText('已取消会议')).toBeNull()
-  expect(screen.getByText('00:00')).toBeTruthy()
+  expect(screen.getByText('0:00')).toBeTruthy()
   expect(screen.getByText('24:00')).toBeTruthy()
 })
 
@@ -907,7 +907,7 @@ it('排期失败后换周重试，保存到原周，新一周仍能新建', asyn
   fake({ 'GET /api/blocks': () => list(), 'GET /api/tasks': () => list(task), 'POST /api/blocks': post }, '#cal')
   await act(async () => { render(<App />) })
   fireEvent.click(screen.getByRole('button', { name: '排期 准备合同' }))
-  for (const name of ['排到周二 09:00–09:30', '下一周', '重试']) {
+  for (const name of ['排到周二 9:00–9:30', '下一周', '重试']) {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
   }
   expect(post.mock.calls.map(([body]) => body)).toEqual(Array(2).fill({ taskId: task.id, start: at('09:00'), end: at('09:30') }))
@@ -1033,7 +1033,7 @@ it('跨周移动时浮签、保存消息、读屏和可选空档都写明日期'
   expect(document.querySelector('.toast')?.textContent).toContain('已改到 ' + when)
   expect(document.querySelector('.plan-page > [aria-live]')?.textContent).toContain(when)
   fireEvent.click(screen.getByRole('button', { name: '排期 准备合同' }))
-  expect(within(cell).getByRole('button', { name: '排到1 月 13 日，周三 09:00–09:30' })).toBeTruthy()
+  expect(within(cell).getByRole('button', { name: '排到1 月 13 日，周三 9:00–9:30' })).toBeTruthy()
 })
 
 it.each(['expired', 'read', 'off', 'write'] as const)('飞书状态为 %s 时说明可用范围和设置入口', async status => {
@@ -1054,7 +1054,7 @@ it('当前时间线只在显示范围内出现，同周换日不重读', async (
   await act(async () => { render(<App />) })
   expect(document.querySelector('.plan-now')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '显示全天 24 小时' }))
-  expect(document.querySelector('.plan-hours strong')?.textContent).toBe('08:30')
+  expect(document.querySelector('.plan-hours strong')?.textContent).toBe('8:30')
   fireEvent.click(screen.getByRole('button', { name: '日' }))
   expect(document.querySelector('.plan-now')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '下一天' }))

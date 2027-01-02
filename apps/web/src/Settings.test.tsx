@@ -111,7 +111,7 @@ const syncWarning = '系统会自动重试。如果一直不成功，请重新�
 it.each([
   ['off', '', '连接飞书日历', '连接后，飞书里的日程会显示在这里，你在这里排的时间也会写进飞书日历。'],
   ['read', '只读', '重新授权', '飞书日程已显示在日历里。重新授权后可双向同步，你排的时间也会写进飞书。'],
-  ['write', '双向同步', '重新授权', '上次成功同步 2026-12-23 09:00'],
+  ['write', '双向同步', '重新授权', '上次成功同步 2026-12-23 9:00'],
   ['expired', '授权已失效', '重新授权', '请重新授权，同步会从上次的位置继续。不用先断开。'],
 ] as const)('飞书日历 %s 显示授权入口和可见范围', async (status, tag, action, description) => {
   vi.setSystemTime('2027-01-03T12:00:00+08:00')
@@ -162,7 +162,7 @@ it.each([0, 60000])('立即同步后飞书日历延迟 %i 毫秒更新，自动�
   render(<App />)
   const button = await screen.findByRole('button', { name: '立即同步' })
   expect(screen.getByText('双向同步')).toBeTruthy()
-  expect(screen.getByText('上次成功同步 2026-12-23 09:00')).toBeTruthy()
+  expect(screen.getByText('上次成功同步 2026-12-23 9:00')).toBeTruthy()
   expect(screen.getByText(syncWarning)).toBeTruthy()
   vi.useFakeTimers()
   await act(async () => { fireEvent.click(button) })

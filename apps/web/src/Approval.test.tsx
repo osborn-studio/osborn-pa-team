@@ -33,6 +33,8 @@ it('格式不正确时不发请求，仍显示系统和登录人', () => {
 })
 
 it('长设备名按原文显示，核对信息齐全，默认无焦点，回车不会批准', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime('2027-01-05T08:59:00+08:00')
   const name = '<button>允许登录</button>' + 'x'.repeat(150)
   const fetcher = fake({ [read]: () => ({ ...login(), name }) })
   render(page())
@@ -42,7 +44,7 @@ it('长设备名按原文显示，核对信息齐全，默认无焦点，回车�
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('允许「' + name + '」以你的身份登录吗？')
   expect(screen.getByText('请核对终端上的确认码。如果不是你本人发起，或确认码不同，请拒绝。')).toBeTruthy()
   expect(screen.getByText('允许后，这台电脑可以用你的身份查看和修改你能看到的内容。之后可以在「命令行和 AI 工具」里撤销。')).toBeTruthy()
-  expect(screen.getByText(/上海时间.*(今天|明天) \d\d:\d\d/)).toBeTruthy()
+  expect(screen.getByText('确认码在上海时间 今天 9:00 失效。')).toBeTruthy()
   expect(buttons().map(button => button.textContent)).toEqual(['拒绝登录', '允许登录'])
   expect(buttons()).not.toContain(document.activeElement)
   fireEvent.keyDown(document.body, { key: 'Enter' })

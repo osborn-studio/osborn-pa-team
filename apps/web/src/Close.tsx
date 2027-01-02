@@ -62,12 +62,8 @@ function dayOf(instant: string | number) {
   return shanghai(instant).slice(0, 10)
 }
 
-function clock(value: string) {
-  return value.replace(/\b0(?=\d:)/g, '')
-}
-
 function when({ start, end }: FreeSlot) {
-  return dayName(dayOf(start)) + ' ' + clock(range(start, end))
+  return dayName(dayOf(start)) + ' ' + range(start, end)
 }
 
 function inlineDate(label: string) {
@@ -319,7 +315,7 @@ function Details({ task, block, chosen }: Row) {
     <DueStatus item={task} />
     {task.creator.id !== me.id && <span>{task.creator.name}指派给你</span>}
     {block && typeof chosen.answer === 'object' &&
-      <span>今天 {clock(time(block.start))} 排的时间会改到{inlineDate(dayName(dayOf(chosen.answer.start)))}</span>}
+      <span>今天 {time(block.start)} 排的时间会改到{inlineDate(dayName(dayOf(chosen.answer.start)))}</span>}
     {chosen.note && <span>{chosen.note}</span>}
   </div>
 }
@@ -380,7 +376,7 @@ function Information({ goals, arranged }: { goals: Goal[], arranged: Task[] }) {
       <Heading title="已经排好的" count={arranged.length} />
       <ul>{arranged.map(task => <li className="li" key={task.id}>
         <div className="bd"><div className="t">{task.title}</div>
-          <div className="m">{dayName(dayOf(task.nextBlockAt!))} {clock(time(task.nextBlockAt!))} 开始</div>
+          <div className="m">{dayName(dayOf(task.nextBlockAt!))} {time(task.nextBlockAt!)} 开始</div>
         </div>
       </li>)}</ul>
     </section>}

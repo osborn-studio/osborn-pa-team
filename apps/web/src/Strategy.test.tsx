@@ -216,8 +216,11 @@ it('从空白页新建 OKR 时，刷新读到其他人的目标也保留正在�
   fill('目标名称', '待提交的交付目标')
   items = [{ ...objective, owner: other }]
   await act(async () => refresh())
-  expect(screen.getByRole('heading', { name: objective.title })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: objective.title })).toBeNull()
   expect(screen.getByDisplayValue('待提交的交付目标')).toBeTruthy()
+  await click('取消')
+  await click('放弃修改')
+  expect(screen.getByRole('heading', { name: objective.title })).toBeTruthy()
 })
 
 it('OKR 放弃后折叠且不计入标题，恢复和撤回分别使用读到和写回的版本', async () => {
@@ -270,6 +273,7 @@ it('关键结果展开后部分读取失败时仍可看关联任务和从新到�
   expect((await screen.findByRole('alert')).textContent).toContain('没有读到目标')
   expect(screen.getByRole('button', { name: '编辑关键结果：' + kr.title })).toBeTruthy()
   expect(screen.getAllByText(/走访第/).map(n => n.textContent)).toEqual(records.slice(1).reverse().map(r => r.note))
+  expect(screen.getByText('2026-12-23 9:00').getAttribute('datetime')).toBe(records[10]!.createdAt)
   await click('看全部：' + kr.title)
   expect(screen.getAllByText(/走访第/)).toHaveLength(11)
   await click(task.title)

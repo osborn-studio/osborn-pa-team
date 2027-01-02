@@ -238,7 +238,7 @@ it('从今天看本周安排，按上海午夜分段并合并重叠，全天只�
   expect(mon.getByText('23:00–24:00')).toBeTruthy()
   const tue = within(panel.getByRole('heading', { name: /^周二，/ }).closest('section')!)
   expect(tue.getByText('2 小时')).toBeTruthy()
-  expect(tue.getByText('00:00–02:00')).toBeTruthy()
+  expect(tue.getByText('0:00–2:00')).toBeTruthy()
   expect(panel.queryByText('已取消的活动')).toBeNull()
   expect(panel.getByRole('heading', { name: /^周六，/ })).toBeTruthy()
   expect(panel.queryByRole('heading', { name: /^周日，/ })).toBeNull()

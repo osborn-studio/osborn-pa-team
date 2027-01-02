@@ -62,6 +62,28 @@ it('清单行给标题留出收缩空间，勾选有足够的点击区域，完�
   expect(css('.done-check').height).toBe('44px')
 })
 
+it('手机今日清单和日程只在名称宽度内扩展 44px 触控区，不撑高按钮', () => {
+  // jsdom 不计算伪元素样式，用子元素读取同一条规则。
+  const today = readFileSync(`${import.meta.dirname}/today.css`, 'utf8').replaceAll('::before', ' > i')
+  const name = <button className="who"><i />核对报价</button>
+  render(<div className="today-grid">
+    <style>{today}</style>
+    <div className="today-next"><div className="li"><div className="t">{name}</div></div></div>
+    <div className="today-entry">{name}</div>
+  </div>)
+  for (const rule of document.querySelector<HTMLStyleElement>('.today-grid style')!.sheet!.cssRules) {
+    if (rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 760px)') rule.media.mediaText = 'screen'
+  }
+  for (const selector of ['.today-next .who', '.today-entry .who']) {
+    expect(css(selector).position).toBe('relative')
+    expect(css(selector).minHeight).toBe('0px')
+    const area = css(selector + ' > i')
+    expect(area.position).toBe('absolute')
+    expect(area.height).toBe('44px')
+    expect(area.insetInline).toBe('0px')
+  }
+})
+
 it('小标题带计数，进度填满轨道高度，蓝底主次按钮有区分，空状态用虚线', () => {
   render(<>
     <div className="sh"><h2>待办</h2><span className="n">1</span></div>

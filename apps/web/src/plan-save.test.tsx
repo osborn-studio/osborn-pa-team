@@ -126,7 +126,7 @@ it('改时长保留原版，撤回按答复版本写回上海时间，遇新版�
     .mockImplementation(() => conflict({ ...answer, version: 12 }))
   fake({ ['PATCH ' + path]: patch })
   mount({ kind: 'resize', block }, target)
-  expect(await screen.findByText('已改成 1.5 小时，09:00–10:30')).toBeTruthy()
+  expect(await screen.findByText('已改成 1.5 小时，9:00–10:30')).toBeTruthy()
   await click('撤回')
   expect(await screen.findByText(/没有撤回，.*更新/)).toBeTruthy()
   expect(patch.mock.calls.map(([body]) => body)).toEqual([
@@ -145,7 +145,7 @@ it('保留最新的放弃移动并重新读取，保留我的则用最新版本�
   const { placed } = mount(move)
   const dialog = within(await screen.findByRole('dialog', { name: '保存冲突' }))
   const date = today().startsWith('2027-') ? '1 月 7 日，周四' : '2027 年 1 月 7 日，周四'
-  expect(dialog.getByText(date + ' 09:15')).toBeTruthy()
+  expect(dialog.getByText(date + ' 9:15')).toBeTruthy()
   expect(dialog.getByText(date + ' 11:30')).toBeTruthy()
   expect(screen.queryByTestId('pending')).toBeNull()
   await click('保留最新的')

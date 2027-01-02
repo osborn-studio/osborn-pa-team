@@ -260,7 +260,7 @@ it('手机月视图选日后仅在当天清单下提供足够长的空档', asyn
   fireEvent.click(screen.getByRole('button', { name: '1 月 6 日，0 件安排' }))
   expect(screen.getByText('这天没有安排')).toBeTruthy()
   expect(screen.getAllByRole('button', { name: /^排到周/ })).toHaveLength(1)
-  expect(screen.getByRole('button', { name: '排到周三 09:00–09:30' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '排到周三 9:00–9:30' })).toBeTruthy()
 })
 
 it('选中任务后点击今天的月格空白和点击空档使用同一时间', async () => {

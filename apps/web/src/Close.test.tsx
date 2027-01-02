@@ -211,8 +211,8 @@ it('流程 C 一次确认，逾期优先，按展示的三个不重叠时间依�
   expect(screen.getAllByText('周航指派给你')).toHaveLength(3)
   expect(fetcher.mock.calls.map(([path]) => path).sort()).toEqual(
     [date, friday, monday, tuesday].map(date => '/api/today?date=' + date))
-  expect(chosen(first)).toMatch(/^明天 0?9:00–0?9:30$/)
-  expect(chosen(second)).toMatch(/^明天 0?9:30–10:00$/)
+  expect(chosen(first)).toBe('明天 9:00–9:30')
+  expect(chosen(second)).toBe('明天 9:30–10:00')
   expect(chosen(third)).toBe('明天 10:00–10:30')
   await click(finish)
   const result = await screen.findByRole('heading', { name: '今天结束了，3 件排到后面' })
@@ -222,7 +222,7 @@ it('流程 C 一次确认，逾期优先，按展示的三个不重叠时间依�
     ['POST /api/blocks', { taskId: second.id, ...span(friday, '09:30', '10:00') }],
     ['POST /api/blocks', { taskId: third.id, ...span(friday, '10:00', '10:30') }],
   ])
-  expect(document.body.textContent).toMatch(/「核对报价」排在明天 0?9:00–0?9:30，待同步到飞书/)
+  expect(document.body.textContent).toContain('「核对报价」排在明天 9:00–9:30，待同步到飞书')
   expect(screen.getByRole('link', { name: '回到今日' }).getAttribute('href')).toBe('#today')
 })
 

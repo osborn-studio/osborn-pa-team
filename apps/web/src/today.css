@@ -283,12 +283,14 @@
   .today-heading { margin-bottom: var(--os-s4) }
   .today-grid { gap: var(--os-s3) }
   .today-grid .panel { padding: var(--os-s3) var(--os-s4) }
-  .today-next .t .who, .today-first h2 .who, .today-entry .who { position: relative }
+  :is(.today-next .t, .today-first h2, .today-entry) .who { position: relative }
   :is(.today-next .t, .today-first h2, .today-entry) .who::before {
     content: "";
     position: absolute;
     inset-inline: 0;
-    inset-block: calc((1lh - var(--os-ctl)) / 2);
+    /* 向上最多用掉行的内边距，剩余高度落在下方的说明文字内。 */
+    top: max(-1 * var(--os-s2), (100% - var(--os-ctl)) / 2);
+    height: var(--os-ctl);
   }
   .today-grid .li > .done-check { margin-right: 0 }
   .today-first > .actions > .primary { flex: 1 0 auto }

@@ -4,7 +4,7 @@ import {
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { Endpoints, Me, Person, Visibility } from '@ospa/contract'
-import { useLoad, message, refresh, request, RequestError, type Write, type WriteOptions } from './api'
+import { LoadDialog, useLoad, message, refresh, request, RequestError, type Write, type WriteOptions } from './api'
 import { changedFields, Conflict, type Comparison } from './Conflict'
 import { Icon } from './icons'
 
@@ -123,7 +123,7 @@ function Toast({ notice, setNotice }: {
   </div>
 }
 
-function Reading() {
+export function Reading() {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 5000)
@@ -350,13 +350,11 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, 
       confirmNavigation(() => history.go(panel ? -2 : -1))
     }
     window.addEventListener('beforeunload', warn)
-    window.addEventListener('signed-out', warn, true)
     window.addEventListener('click', follow, true)
     window.addEventListener('hashchange', leaving, true)
     return () => {
       if (panel) panel.release()
       window.removeEventListener('beforeunload', warn)
-      window.removeEventListener('signed-out', warn, true)
       window.removeEventListener('click', follow, true)
       window.removeEventListener('hashchange', leaving, true)
     }
@@ -426,7 +424,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, 
       <h2 id={id}>{title}</h2>
       {!back && <button type="button" className="btn icon" aria-label="关闭" disabled={busy} onClick={close}><Icon name="close" /></button>}
     </header>
-    {children}
+    <LoadDialog value={ref}>{children}</LoadDialog>
     {confirmation}
   </dialog>, document.body)
 }

@@ -1,5 +1,5 @@
 import type { ApiError } from '@ospa/contract'
-import { buckets, monthDay, quadrants, shanghai, today, weekday } from './dates'
+import { buckets, monthDay, quadrants, shanghai, time, today, weekday } from './dates'
 
 export type Comparison = {
   current: NonNullable<ApiError['error']['current']>
@@ -75,7 +75,7 @@ function display(key: string, value: unknown, labels: Map<string, string>): stri
   if (/Ids?$/.test(key)) return labels.get(String(value)) ?? '没有读到名称'
   if (key === 'start' || key === 'end') {
     const local = shanghai(String(value))
-    return fullDate(local.slice(0, 10)) + ' ' + local.slice(11)
+    return fullDate(local.slice(0, 10)) + ' ' + time(local.slice(11))
   }
   if (key === 'dueDate' || key === 'nextReview' || key === 'nextTouchpoint') return fullDate(String(value))
   if (key === 'metric' && value === 'done') return '是否完成'

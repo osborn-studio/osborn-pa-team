@@ -3,7 +3,7 @@ import type { Block, BlockWrite, CreateTask, FreeSlot, Goal, Task, TaskStatus, V
 import { message, refresh, request, RequestError, useLoad } from './api'
 import { Conflict, type Comparison } from './Conflict'
 import { CloseFooter, Create, DateField, Draft, FormEditor, FormVisibility, TitleField, useCreated } from './Create'
-import { addDays, calendarDate, dayName, hours, range, shanghai, time, today } from './dates'
+import { addDays, calendarDate, dayName, hours, range, shanghai, time, timeValue, today } from './dates'
 import { DoneCheck, useLinked, useStatus } from './done'
 import { Icon } from './icons'
 import { hour } from './lanes'
@@ -154,7 +154,7 @@ function initialTime(slot?: FreeSlot, length = 30, optional = false): Timing {
   return {
     mode: slot ? 'slot' : optional ? 'none' : 'unset',
     date: slot ? dayOf(slot.start) : today(),
-    clock: slot ? time(slot.start) : '',
+    clock: slot ? timeValue(slot.start) : '',
     minutes: String(slot ? lengthOf(slot) : length),
   }
 }
@@ -168,7 +168,7 @@ function selection({ mode, date, clock, minutes }: Timing): FreeSlot | undefined
 
 // Compare the three displayed fields. Imported timestamps may include seconds.
 function unchangedTime(original: FreeSlot, value: Timing) {
-  return dayOf(original.start) === value.date && time(original.start) === value.clock &&
+  return dayOf(original.start) === value.date && timeValue(original.start) === value.clock &&
     lengthOf(original) === Number(value.minutes)
 }
 
@@ -242,7 +242,7 @@ function Slots({ value, onChange, initial, optional, block, children }: TimingPr
       <Chips label="什么时候做" options={options} value={choice} onChange={next => {
         if (next === 'other' && !value.clock) {
           const { start } = defaultSlot()
-          onChange({ ...value, mode: next, date: dayOf(start), clock: time(start) })
+          onChange({ ...value, mode: next, date: dayOf(start), clock: timeValue(start) })
         } else if (next === 'none' || next === 'other') onChange({ ...value, mode: next })
         else onChange({ ...initialTime(span(Number(next), length)), room: available.get(Number(next)) })
       }} />
@@ -266,7 +266,7 @@ export function ScheduleFields(props: TimingProps) {
   const [custom, setCustom] = useState(false)
   const selected = selection(value)
   const manual = editing || value.mode === 'other'
-  const original = initial && time(initial.start)
+  const original = initial && timeValue(initial.start)
   const clocks = original && !quarterHours.includes(original) ? [...quarterHours, original].sort() : quarterHours
   const lengths = new Set([30, 60, 90])
   if (initial) lengths.add(lengthOf(initial))
@@ -282,7 +282,7 @@ export function ScheduleFields(props: TimingProps) {
     {manual && <div className="pair">
       <DateField label="哪天" name="date" required value={value.date} onChange={date => onChange({ ...value, date })} />
       <label>几点开始<select name="start" value={value.clock} onChange={e => onChange({ ...value, clock: e.target.value })}>
-        {clocks.map(clock => <option key={clock}>{clock}</option>)}
+        {clocks.map(clock => <option key={clock} value={clock}>{time(clock)}</option>)}
       </select></label>
     </div>}
     {(!optional || value.mode !== 'none') && <>

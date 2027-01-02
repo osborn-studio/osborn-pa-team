@@ -32,6 +32,10 @@ async function readLink({ id, ref }: Link, signal?: AbortSignal): Promise<Work> 
 }
 
 export function useLinked(blocks: readonly Block[], known: readonly Work[] = []): Lookup {
+  return useLinkedState(blocks, known).lookup
+}
+
+export function useLinkedState(blocks: readonly Block[], known: readonly Work[]) {
   const me = useMe()
   const [loaded, setLoaded] = useState<Lookup>({})
   const lookup: Lookup = Object.fromEntries(known.map(item => [item.id, item]))
@@ -42,7 +46,12 @@ export function useLinked(blocks: readonly Block[], known: readonly Work[] = [])
       if (!lookup[link.id]) missing.set(link.id, link)
     }
   }
-  for (const id of missing.keys()) lookup[id] = loaded[id]
+  // 未读完的编号还不在表里。读过但不可用的编号保留为 undefined。
+  let pending = false
+  for (const id of missing.keys()) {
+    if (Object.hasOwn(loaded, id)) lookup[id] = loaded[id]
+    else pending = true
+  }
 
   // 任务完成后会离开待办清单，补读时仍用之前已知的最新版本。
   const knownKey = JSON.stringify(known.map(item => [item.id, item.version, item.canEdit]))
@@ -64,12 +73,13 @@ export function useLinked(blocks: readonly Block[], known: readonly Work[] = [])
         for (const link of queue) {
           if (signal.aborted) return
           let item: Work | undefined
+          let keep = false
           try {
             item = await readLink(link, signal)
           } catch (error) {
-            if (!(error instanceof RequestError && ['not_found', 'forbidden', 'unauthorized'].includes(error.detail.code))) continue
+            keep = !(error instanceof RequestError && ['not_found', 'forbidden', 'unauthorized'].includes(error.detail.code))
           }
-          if (!signal.aborted) setLoaded(old => ({ ...old, [link.id]: item }))
+          if (!signal.aborted) setLoaded(old => ({ ...old, [link.id]: keep ? old[link.id] : item }))
         }
       }
       for (let i = 0; i < Math.min(6, records.length); i++) void worker()
@@ -81,7 +91,7 @@ export function useLinked(blocks: readonly Block[], known: readonly Work[] = [])
       window.removeEventListener('data-changed', load)
     }
   }, [key])
-  return lookup
+  return { lookup, pending }
 }
 
 export function isDone(target: Target, lookup: Lookup = {}) {

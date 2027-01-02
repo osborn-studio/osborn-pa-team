@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { App, AppKey } from '@ospa/contract'
 import { useLoad } from './api'
-import { shanghai } from './dates'
+import { shanghai, time } from './dates'
 import { Icon } from './icons'
 import { Chips, Dialog, Editor, Empty, Load, SaveButton, Status, useNow, useQuestion, useWrite } from './ui'
 
@@ -59,7 +59,7 @@ function KeyDialog({ issued, close }: { issued: AppKey, close: () => void }) {
 }
 
 export function LastUse({ at }: { at: string | null }) {
-  return at ? <time dateTime={at}>上次使用 {shanghai(at).replace('T', ' ')}</time> : <span>尚未使用</span>
+  return at ? <time dateTime={at}>上次使用 {shanghai(at).slice(0, 10)} {time(at)}</time> : <span>尚未使用</span>
 }
 
 export function Expiry({ at, days }: { at: string, days: number }) {
