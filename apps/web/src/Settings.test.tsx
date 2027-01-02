@@ -4,6 +4,7 @@ import { UpdateMember, type Block, type Me, type Member } from '@ospa/contract'
 import { App } from './App'
 import { addDays, today } from './dates'
 import { Back, Settings, VisibilityGuide } from './Settings'
+import { session } from './storage'
 import { Account } from './ui'
 import { fake, list, me, now, other, self } from './fake'
 
@@ -80,6 +81,31 @@ it('负责人可以调整角色并撤销命令行登录', async () => {
   expect(revoke).toHaveBeenCalledOnce()
 })
 
+it.each([
+  [['甲', '乙', '丙'], '乙', '丙'],
+  [['甲', '乙'], '乙', null],
+  [['甲'], '甲', null],
+] as const)('撤销电脑 %s 中的 %s 后，焦点移到下一台电脑的按钮或列表标题', async (names, removed, next) => {
+  let devices = names.map(name => ({
+    name, id: crypto.randomUUID(), createdAt: now, lastUsedAt: null, expiresAt: now,
+  }))
+  const id = devices.find(device => device.name === removed)!.id
+  fake({
+    'GET /api/cli/tokens': () => list(...devices),
+    ['DELETE /api/cli/tokens/' + id]: () => { devices = devices.filter(device => device.id !== id) },
+  }, '#settings/cli')
+  render(<App />)
+  const row = (await screen.findByText(removed)).closest('li')!
+  const revoke = within(row).getByRole('button', { name: '撤销登录' })
+  revoke.focus()
+  fireEvent.click(revoke)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '撤销登录' }))
+  await waitFor(() => expect(row.isConnected).toBe(false))
+  const target = next ? within(screen.getByText(next).closest('li')!).getByRole('button', { name: '撤销登录' })
+    : screen.getByRole('heading', { name: '已登录的电脑' })
+  expect(document.activeElement).toBe(target)
+})
+
 const syncWarning = '系统会自动重试。如果一直不成功，请重新授权。'
 
 it.each([
@@ -108,7 +134,23 @@ it.each([
   expect(button.classList.contains('primary')).toBe(status !== 'write')
   fireEvent.click(button)
   expect(assign).toHaveBeenCalledExactlyOnceWith('/auth/feishu/calendar')
-  expect(sessionStorage.getItem('ospa.calendar')).toBe('pending')
+  const started = Date.now()
+  vi.setSystemTime(started + 10 * 60_000 - 1)
+  expect(JSON.parse(session.read('ospa.calendar')!)).toEqual({ status, failing })
+  vi.setSystemTime(started + 10 * 60_000)
+  expect(session.read('ospa.calendar')).toBeNull()
+})
+
+it('从飞书后退恢复缓存页时解除正在连接，允许重新授权和断开连接', async () => {
+  fake({}, '#settings/sync', { ...me, calendar: { status: 'read', lastSyncAt: now, failing: false } })
+  vi.stubGlobal('location', { hash: '#settings/sync', search: '', href: location.href, assign: vi.fn() })
+  render(<App />)
+  await click('重新授权')
+  fireEvent(window, new PageTransitionEvent('pageshow', { persisted: false }))
+  expect(screen.getByRole('button', { name: '正在连接' }).matches(':disabled')).toBe(true)
+  fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(screen.getByRole('button', { name: '重新授权' }).matches(':disabled')).toBe(false)
+  expect(screen.getByRole('button', { name: '断开连接' }).matches(':disabled')).toBe(false)
 })
 
 it.each([0, 60000])('立即同步后飞书日历延迟 %i 毫秒更新，自动刷新至新时间', async delay => {

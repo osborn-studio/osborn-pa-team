@@ -10,12 +10,14 @@ const types = {
 function Results({ q, close }: { q: string, close: () => void }) {
   const state = useLoad('GET /api/search', { query: { q } })
   if (!state.data || state.error) return <Load state={state} what="查找结果" />
-  const { items } = state.data
+  const { items, nextCursor } = state.data
   if (!items.length) return <Empty>
-    <b>没有找到「{q}」</b>换个名称试试。你没有权限看的内容不会出现在这里。
+    <b role="status">没有找到「{q}」</b>换个名称试试。你没有权限看的内容不会出现在这里。
   </Empty>
   return <>
-    <p className="meta" role="status">找到 {items.length} 条</p>
+    <p className="meta" role="status">{nextCursor
+      ? '先显示前 ' + items.length + ' 条，写得更完整可以缩小范围'
+      : '找到 ' + items.length + ' 条'}</p>
     <ul className="shell-results">{items.map(item => {
       const [page, label] = types[item.ref[0] as keyof typeof types]
       return <li key={item.ref}>

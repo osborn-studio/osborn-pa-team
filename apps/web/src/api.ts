@@ -21,7 +21,7 @@ export function message(error: unknown) {
 async function send(path: string, init: RequestInit) {
   const response = await fetch(path, init)
   if (response.status === 401) {
-    if (!init.signal?.aborted && path !== '/api/me') window.dispatchEvent(new Event('signed-out'))
+    if (!init.signal?.aborted && path !== '/api/me') window.dispatchEvent(new Event('signed-out', { cancelable: true }))
     throw new RequestError({ code: 'unauthorized', message: '登录已过期，请重新登录。' })
   }
   if (!response.ok) {
@@ -91,7 +91,7 @@ export async function request<R extends Route>(route: R, options: Options<R>, si
   const result = await page()
   if (result && 'items' in result) {
     const seen = new Set<string>()
-    while (result.nextCursor) {
+    while (route !== 'GET /api/search' && result.nextCursor) {
       if (seen.has(result.nextCursor)) throw new Error('列表未能加载完整，请刷新重试。')
       seen.add(result.nextCursor)
       query.set('cursor', result.nextCursor)
@@ -141,7 +141,9 @@ export function useLoad<R extends Read>(route: R, options?: Options<R>, { poll =
           return
         }
         // A refreshed list can remove the row that owns an open editor.
-        const dialog = !closed && poll && state.key === key && state.data !== undefined && document.querySelector('dialog[open]')
+        const selector = poll ? 'dialog[open]' : 'dialog[open][data-unsaved]'
+        const dialog = state.key === key && state.data !== undefined &&
+          Array.from(document.querySelectorAll(selector)).find(element => element !== closed?.target)
         if (dialog) dialog.addEventListener('close', apply, { once: true, signal })
         else setState({ key, data })
       }

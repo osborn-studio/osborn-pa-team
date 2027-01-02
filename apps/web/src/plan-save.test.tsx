@@ -214,6 +214,20 @@ it('移动已保存但答复丢失，重试无差异后保存，撤回回到最�
   expect(new Set(keys).size).toBe(3)
 })
 
+it('撤回移动的答复丢失，重试时紧邻版本已恢复原时间就清除预览', async () => {
+  const patch = vi.fn().mockResolvedValueOnce({ ...answer, overlaps: [] })
+    .mockRejectedValueOnce(new Error('答复丢失'))
+    .mockImplementation(() => conflict({ ...block, version: answer.version + 1 }))
+  fake({ ['PATCH ' + path]: patch })
+  mount(move)
+  await click('撤回')
+  await screen.findByText(/没有撤回，答复丢失/)
+  await click('重试')
+  await screen.findByText('已撤回')
+  expect(patch).toHaveBeenCalledTimes(3)
+  expect(screen.queryByTestId('pending')).toBeNull()
+})
+
 it('撤回排期时删除答复丢失，重试已不存在也算撤回', async () => {
   const remove = vi.fn().mockRejectedValueOnce(new Error('答复丢失')).mockImplementation(missing)
   fake({ 'POST /api/blocks': () => ({ ...answer, overlaps: [] }), ['DELETE ' + path]: remove })

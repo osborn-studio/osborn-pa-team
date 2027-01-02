@@ -260,6 +260,26 @@ it('保存失败或冲突时选择先不保存，恢复原状并允许重试', a
   expect(check.getAttribute('aria-disabled')).not.toBe('true')
 })
 
+it.each([
+  { version: 5, status: 'doing', result: '已撤回' },
+  { version: 5, status: 'todo', result: '没有撤回，已有更新' },
+  { version: 6, status: 'doing', result: '没有撤回，已有更新' },
+])('撤回完成的响应丢失，重试只认紧邻且状态已恢复的版本（$version、$status）', async ({ version, status, result }) => {
+  const current = { ...task, version, status }
+  const patch = vi.fn().mockResolvedValueOnce({ ...task, status: 'done', version: 4 })
+    .mockRejectedValueOnce(new Error('响应丢失'))
+    .mockImplementation(() => Response.json({ error: { code: 'conflict', message: '已有更新', current } }, { status: 409 }))
+  fake({ ['PATCH ' + taskPath]: patch })
+  render(<Page><DoneCheck target={task} /></Page>)
+  fireEvent.click(screen.getByRole('checkbox'))
+  await screen.findByText('「核对报价」已完成')
+  await click('撤回')
+  expect(screen.getByText('没有撤回，响应丢失')).toBeTruthy()
+  await click('重试')
+  expect(screen.getByText(result)).toBeTruthy()
+  expect(patch.mock.calls.slice(1).map(([body]) => body)).toEqual(Array(2).fill({ status: 'doing', version: 4 }))
+})
+
 it('从安排操作先读关联任务，用读到的版本保存，再次取消完成时回到进行中', async () => {
   const writes: unknown[] = []
   let latest: Task = { ...task, version: 8 }
@@ -341,7 +361,6 @@ it('读关联记录期间禁用勾选，断网时提示原因且不误改安排'
 
 it('冲突后保留我的，撤回还原覆盖前的状态，失败重试沿用撤回键', async () => {
   const writes: unknown[] = []
-  // PATCH 合约不发幂等请求头，在 request 的边界检查重试键。
   const requests = vi.spyOn(api, 'request')
   fake({
     ['PATCH ' + taskPath]: body => {

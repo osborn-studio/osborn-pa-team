@@ -47,7 +47,7 @@ function click(name: string) {
   fireEvent.click(screen.getByRole('button', { name }))
 }
 
-it('新建任务只提交名称，第二步失败后只重试排期，撤回先删安排再删任务，重试只补未完成的一步', async () => {
+it('新建任务以所选时段当天为截止日期，第二步失败后只重试排期，撤回先删安排再删任务，重试只补未完成的一步', async () => {
   const create = vi.fn(() => task)
   const reserve = vi.fn(() => ({ ...block, title: null, overlaps: [] })).mockRejectedValueOnce(new Error('网络中断'))
   const removeBlock = vi.fn()
@@ -68,7 +68,7 @@ it('新建任务只提交名称，第二步失败后只重试排期，撤回先�
   await screen.findByText('任务已建好，排在周四 10:30–11:00')
   expect(create).toHaveBeenCalledOnce()
   expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
-    { title: task.title }, { taskId: task.id, ...slot }, { taskId: task.id, ...slot },
+    { title: task.title, dueDate: '2027-01-07' }, { taskId: task.id, ...slot }, { taskId: task.id, ...slot },
   ])
   const keys = fetcher.mock.calls.map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'))
   expect(keys[1]).toBeTruthy()

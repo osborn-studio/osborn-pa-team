@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { Block, Task, TeamRow } from '@ospa/contract'
-import { refresh, request, RequestError, useLoad } from './api'
+import { refresh, useLoad } from './api'
 import { Calendar } from './Calendar'
 import { addDays, hours, monday, monthDay, period, range, shanghai, today, weekday } from './dates'
 import { isDone } from './done'
@@ -9,7 +9,7 @@ import { dayLimit, weekLimit } from './limits'
 import { Okr } from './Okr'
 import { titleOf } from './Schedule'
 import { DueStatus, dueText } from './status'
-import { Chips, Dialog, Empty, Load, Notify, SaveButton, Segments, Status, useMe, useNotice, useNow, useWrite } from './ui'
+import { Chips, Dialog, Empty, Load, Notify, SaveButton, Segments, Status, useMe, useNotice, useNow, useWrite, writeWithRetry } from './ui'
 import { Goals, Tasks } from './Work'
 import { TaskButton } from './WorkForm'
 
@@ -325,12 +325,7 @@ function Share({ row, rows, close }: { row: TeamRow, rows: TeamRow[], close: () 
       const assigneeId = replaced && 'assignee' in replaced ? replaced.assignee.id : task.assignee.id
       const key = crypto.randomUUID()
       notify('「' + answer.title + '」已交给' + name, async () => {
-        try {
-          await request('PATCH /api/tasks/:id', { params, body: { assigneeId, version: answer.version } }, undefined, key)
-        } catch (e) {
-          const current = e instanceof RequestError && e.detail.code === 'conflict' && e.detail.current
-          if (!current || current.id !== task.id || !('assignee' in current) || current.assignee.id !== assigneeId) throw e
-        }
+        await writeWithRetry('PATCH /api/tasks/:id', { params, body: { assigneeId, version: answer.version } }, key, 'undo')
         refresh()
       })
     })

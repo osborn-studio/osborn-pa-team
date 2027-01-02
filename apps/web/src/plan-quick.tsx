@@ -46,17 +46,18 @@ function useCreateWithTime() {
 
   async function save(draft: Draft): Promise<boolean> {
     const { type, title, slot } = draft
+    const date = shanghai(slot.start).slice(0, 10)
     let task = failed?.task
     setBusy(true)
     setError('')
     try {
       if (type === 'task' && !task) {
-        const body = { title }
+        const body = { title, dueDate: date }
         task = await request('POST /api/tasks', { body }, undefined, key(body))
       }
       const body = task ? { ...slot, taskId: task.id } : { ...slot, title }
       const block = await request('POST /api/blocks', { body }, undefined, key(body))
-      const when = planDay(shanghai(slot.start).slice(0, 10)) + ' ' + range(slot.start, slot.end)
+      const when = planDay(date) + ' ' + range(slot.start, slot.end)
       const warning = overlap(slot, block.overlaps)
       notify((task ? '任务' : '安排') + '已建好，排在' + when + (warning ? '，' + warning : ''), undoCreation(block, task))
       refresh()

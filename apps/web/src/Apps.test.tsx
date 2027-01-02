@@ -12,6 +12,7 @@ afterEach(async () => {
   sessionStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
 })
 
 const expires = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
@@ -33,9 +34,25 @@ async function go(hash: string) {
   })
 }
 
+async function back(steps = 1) {
+  await act(async () => {
+    const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }))
+    history.go(-steps)
+    await popped
+  })
+}
+
+function warnsOnReload() {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
 function checkHeaders(fetcher: ReturnType<typeof fake>) {
   for (const [path, init] of fetcher.mock.calls) {
-    if (path.startsWith('/api/apps')) expect(new Headers(init?.headers).has('Idempotency-Key')).toBe(false)
+    if (path.startsWith('/api/apps') && init?.method === 'POST') {
+      expect(new Headers(init.headers).has('Idempotency-Key')).toBe(false)
+    }
   }
 }
 
@@ -101,6 +118,8 @@ it('新建对接默认只读和全公司可见，复制后关闭不再显示密�
   fireEvent.change(dialog.getByLabelText('名称'), { target: { value: app.name } })
   await click('创建对接')
   const field = await screen.findByLabelText<HTMLTextAreaElement>('密钥')
+  expect(warnsOnReload()).toBe(true)
+  expect(field.closest('dialog')?.hasAttribute('data-unsaved')).toBe(true)
   expect(screen.getByRole('dialog').classList.contains('side')).toBe(false)
   expect(document.activeElement).toBe(field)
   expect(field).toBe(screen.getByDisplayValue(token))
@@ -118,6 +137,8 @@ it('新建对接默认只读和全公司可见，复制后关闭不再显示密�
   expect(screen.getAllByRole('status').every(node => !node.textContent?.includes(token))).toBe(true)
   await click('复制密钥')
   await screen.findByText('已复制')
+  expect(warnsOnReload()).toBe(false)
+  expect(field.closest('dialog')?.hasAttribute('data-unsaved')).toBe(false)
   expect(writeText).toHaveBeenCalledExactlyOnceWith(token)
   await click('已复制')
   await screen.findByRole('alert')
@@ -162,6 +183,87 @@ it('选择负责人范围时解释可见性，新建后在谁能看到我的内�
   await screen.findByText(/应用 日报助手/)
   await go('#tasks')
   expect(await screen.findByText(/公司负责人（周航、应用 日报助手）可见/)).toBeTruthy()
+})
+
+async function renewKey(previous = '#settings') {
+  fake({
+    'GET /api/apps': () => [app],
+    ['POST /api/apps/' + app.id + '/key']: () => ({ app, token }),
+  }, previous)
+  history.pushState(null, '', '/#settings/apps')
+  render(<App />)
+  await click('重新生成密钥')
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '重新生成密钥' }))
+  return screen.findByDisplayValue(token)
+}
+
+it('返回目标只有查询参数不同，也会在离开前询问未复制的密钥', async () => {
+  const field = await renewKey('?org=demo#settings/apps')
+  await back()
+  await click('继续查看')
+  expect(screen.getByDisplayValue(token)).toBe(field)
+  expect(location.search + location.hash).toBe('#settings/apps')
+  await click('关闭')
+  await click('仍然关闭')
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
+  await back()
+  expect(location.search + location.hash).toBe('?org=demo#settings/apps')
+})
+
+it('新建对接切换到密钥弹窗，返回后继续查看不会恢复已经关闭的侧栏记录', async () => {
+  fake({ 'POST /api/apps': () => ({ app, token }) }, '#settings')
+  history.pushState({ page: 'apps' }, '', '#settings/apps')
+  render(<App />)
+  await click('新建对接')
+  fireEvent.change(screen.getByLabelText('名称'), { target: { value: app.name } })
+  await click('创建对接')
+  await screen.findByDisplayValue(token)
+  await back()
+  await click('继续查看')
+  await click('关闭')
+  await click('仍然关闭')
+  await waitFor(() => expect(history.state).toEqual({ page: 'apps' }))
+  await back()
+  expect(location.hash).toBe('#settings')
+})
+
+it.each(['返回', '点链接'])('未复制密钥时%s会询问，继续查看再关闭后，返回直接到前一页', async action => {
+  const field = await renewKey()
+  if (action === '返回') await back()
+  else fireEvent.click(screen.getByRole('link', { name: '今日' }))
+  await screen.findByText('还没有复制密钥，关闭后无法再次查看。')
+  await click('继续查看')
+  expect(location.hash).toBe('#settings/apps')
+  expect(screen.getByDisplayValue(token)).toBe(field)
+  await click('关闭')
+  await click('仍然关闭')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(warnsOnReload()).toBe(false)
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
+  await back()
+  expect(location.hash).toBe('#settings')
+  await screen.findByRole('heading', { level: 1, name: '设置' })
+})
+
+it('未复制密钥时点链接，确认仍然关闭后才切换页面', async () => {
+  const field = await renewKey()
+  fireEvent.click(screen.getByRole('link', { name: '今日' }))
+  await screen.findByText('还没有复制密钥，关闭后无法再次查看。')
+  expect(location.hash).toBe('#settings/apps')
+  expect(screen.getByDisplayValue(token)).toBe(field)
+  await click('仍然关闭')
+  await screen.findByRole('link', { name: '今日', current: 'page' })
+  expect(location.hash).toBe('#today')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('浏览器跳过密钥所在页，确认后只退到选中的页面', async () => {
+  await renewKey()
+  await back(2)
+  await click('仍然关闭')
+  await screen.findByRole('heading', { name: '设置', level: 1 })
+  expect(location.hash).toBe('#settings')
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('重新生成密钥先确认，复制失败时按 Escape 或点背景都只询问一次', async () => {

@@ -10,6 +10,48 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('拼音选词时忽略 Escape 和原生取消事件，结束选词后 Escape 才关闭', () => {
+  const close = vi.fn()
+  render(<Dialog title="查找" onClose={close}><input type="search" /></Dialog>)
+  const field = screen.getByRole('searchbox')
+  const dialog = screen.getByRole('dialog')
+  fireEvent.compositionStart(field)
+  fireEvent.keyDown(field, { key: 'Escape' })
+  const cancel = new Event('cancel', { cancelable: true })
+  fireEvent(dialog, cancel)
+  expect(cancel.defaultPrevented).toBe(true)
+  expect(close).not.toHaveBeenCalled()
+  fireEvent.compositionEnd(field)
+  fireEvent.keyDown(field, { key: 'Escape' })
+  expect(close).toHaveBeenCalledOnce()
+})
+
+it.each([{ isComposing: true }, { keyCode: 229 }])('输入法标记 %o 的 Escape 不触发放弃修改', ime => {
+  render(<Dialog title="任务" onClose={vi.fn()}><input /></Dialog>)
+  const field = screen.getByRole('textbox')
+  fireEvent.change(field, { target: { value: '整理' } })
+  fireEvent.keyDown(field, { key: 'Escape', ...ime })
+  expect(screen.queryByText('放弃修改')).toBeNull()
+  fireEvent.keyDown(field, { key: 'Escape' })
+  expect(screen.getByRole('dialog', { name: '放弃修改？' })).toBeTruthy()
+})
+
+it.each(['输入', '按钮'])('%s产生的修改同时标记弹窗并拦截登录过期，关闭后不再拦截', action => {
+  const signOut = () => window.dispatchEvent(new Event('signed-out', { cancelable: true }))
+  const view = render(<Dialog title="编辑" onClose={vi.fn()}>
+    <input /><button data-dirty>添加相关人</button>
+  </Dialog>)
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.hasAttribute('data-unsaved')).toBe(false)
+  expect(signOut()).toBe(true)
+  if (action === '输入') fireEvent.change(screen.getByRole('textbox'), { target: { value: '草稿' } })
+  else click('添加相关人')
+  expect(dialog.hasAttribute('data-unsaved')).toBe(true)
+  expect(signOut()).toBe(false)
+  view.unmount()
+  expect(signOut()).toBe(true)
+})
+
 it('侧栏打开后聚焦输入框，两个方向都能循环焦点，按 Escape 后回到入口', async () => {
   const initial = history.state
   function Example() {

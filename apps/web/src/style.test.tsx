@@ -14,7 +14,7 @@ afterEach(cleanup)
 
 const css = (selector: string) => getComputedStyle(document.querySelector(selector)!)
 
-it.each(['style', 'shell', 'plan', 'today'])('%s.css 只在支持悬停时改变底色、边框、文字颜色或下划线', name => {
+it.each(['style', 'shell', 'plan', 'today', 'close', 'settings'])('%s.css 只在支持悬停时改变底色、边框、文字颜色或下划线', name => {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8'))
   function check(rules: CSSRuleList, media = '') {

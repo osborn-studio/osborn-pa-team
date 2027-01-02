@@ -5,7 +5,7 @@ import { CreateBlock, IdempotencyKey, UpdateBlock, type Block, type Task } from 
 import { App } from './App'
 import { addDays, calendarDate, dayName, today, weekday } from './dates'
 import { Create } from './Create'
-import { ScheduleDialog, useCreateWithTime } from './Schedule'
+import { ScheduleDialog } from './Schedule'
 import { Account, Notify, useNotice } from './ui'
 import { fake, list, me, now, other, self } from './fake'
 
@@ -427,6 +427,29 @@ it('改时间的响应丢失，紧邻版本已是同一时刻时自动补写，�
   ])
 })
 
+it('撤回改时间的响应丢失，重试沿用原键，确认时间已恢复后不再补写', async () => {
+  const patch = vi.fn()
+    .mockReturnValueOnce({ ...own, ...when(date, '11:15', '12:15'), version: 2, overlaps: [] })
+    .mockRejectedValueOnce(new Error('响应丢失'))
+    .mockReturnValueOnce(Response.json({
+      error: { code: 'conflict', message: '已有更新', current: { ...own, version: 3 } },
+    }, { status: 409 }))
+  fake({ ['PATCH /api/blocks/' + own.id]: patch })
+  render(<Launcher block={own} />)
+  await click('新建')
+  fill('几点开始', '11:15')
+  await click('保存安排')
+  await click('撤回')
+  await screen.findByText(/没有撤回.*响应丢失/)
+  await click('重试')
+  await screen.findByText('已撤回')
+  expect(patch.mock.calls.slice(1).map(([body]) => body)).toEqual([{ ...slot, version: 2 }, { ...slot, version: 2 }])
+  const keys = patch.mock.calls.map(([, , init]) => new Headers(init.headers).get('Idempotency-Key'))
+  expect(keys[1]).toBeTruthy()
+  expect(keys[1]).not.toBe(keys[0])
+  expect(keys[2]).toBe(keys[1])
+})
+
 it.each([
   ['跨版本', 3, true, [1]],
   ['无权限', 2, false, [1]],
@@ -478,29 +501,6 @@ it('创建中浏览器返回询问，继续编辑保留历史，放弃后回到�
   await click('放弃修改')
   await waitFor(() => expect(history.state).toBeNull())
   expect(location.hash).toBe('#today')
-})
-
-function Quick() {
-  const { busy, save, feedback, failed } = useCreateWithTime()
-  return <>
-    <button disabled={busy} onClick={() => save({ type: 'task', title: task.title, slot })}>快速保存</button>
-    {feedback}
-    {failed && <><span>{failed.reason}</span><button onClick={failed.retry}>再排一次</button>
-      <button onClick={failed.skip}>先不排</button></>}
-  </>
-}
-
-it('日历快速新建第二步出错，点保存不会再建任务，可以跳过排期', async () => {
-  const post = vi.fn(() => task)
-  fake({ 'POST /api/tasks': post, 'POST /api/blocks': () =>
-    Response.json({ error: { code: 'internal', message: '排期失败' } }, { status: 500 }) })
-  render(<Account value={me}><Quick /></Account>)
-  await click('快速保存')
-  await screen.findByText(/排期失败/)
-  await click('快速保存')
-  await click('先不排')
-  expect(post).toHaveBeenCalledOnce()
-  expect(screen.queryByText(/排期失败/)).toBeNull()
 })
 
 it('新建切换类型不多加历史，手机返回关闭，焦点回到新建', async () => {

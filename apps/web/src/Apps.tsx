@@ -31,7 +31,6 @@ function NewApp({ close, created }: { close: () => void, created: (key: AppKey) 
 }
 
 function KeyDialog({ issued, close }: { issued: AppKey, close: () => void }) {
-  const { ask, question } = useQuestion()
   const [status, setStatus] = useState<'ready' | 'copied' | 'failed'>('ready')
   async function copy() {
     try {
@@ -41,9 +40,8 @@ function KeyDialog({ issued, close }: { issued: AppKey, close: () => void }) {
       setStatus('failed')
     }
   }
-  return <Dialog title="对接密钥" closeOnBackdrop onClose={() => {
-    if (status === 'copied') close()
-    else ask('仍然关闭', '继续查看', '还没有复制密钥，关闭后无法再次查看。', close)
+  return <Dialog title="对接密钥" closeOnBackdrop onClose={close} question={status === 'copied' ? undefined : {
+    action: '仍然关闭', cancel: '继续查看', text: '还没有复制密钥，关闭后无法再次查看。',
   }}>
     <p>{issued.app.name}</p>
     <label>密钥<textarea readOnly rows={2} autoComplete="off" spellCheck={false}
@@ -57,7 +55,6 @@ function KeyDialog({ issued, close }: { issued: AppKey, close: () => void }) {
         </button>
       </div>
     </footer>
-    {question}
   </Dialog>
 }
 

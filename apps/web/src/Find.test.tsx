@@ -82,6 +82,26 @@ it('查找聚焦输入框，拼字时不请求，最后一次输入满 250 毫�
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+it('查找只读第一页，有下一页时提示显示的条数和缩小范围的方法', async () => {
+  const search = vi.fn().mockReturnValueOnce({ ...matches, nextCursor: 'next' }).mockReturnValue(list())
+  const field = openFind(search)
+  fireEvent.change(field, { target: { value: '试' } })
+  await advance(250)
+  expect(search).toHaveBeenCalledOnce()
+  expect(screen.getAllByRole('link')).toHaveLength(matches.items.length)
+  expect(screen.getByRole('status').textContent).toBe('先显示前 4 条，写得更完整可以缩小范围')
+})
+
+it('完整的查找结果和没有找到都通过状态区播报', async () => {
+  const field = openFind(vi.fn().mockReturnValueOnce(matches).mockReturnValue(list()))
+  fireEvent.change(field, { target: { value: '试' } })
+  await advance(250)
+  expect(screen.getByRole('status').textContent).toBe('找到 4 条')
+  fireEvent.change(field, { target: { value: '测试内容' } })
+  await advance(250)
+  expect(screen.getByRole('status').textContent).toContain('没有找到「测试内容」')
+})
+
 it('先发后到的结果不能盖住新结果，清空输入后不再查找', async () => {
   let finish!: (value: unknown) => void
   const search = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))

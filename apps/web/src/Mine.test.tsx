@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { me } from './fake'
+import { App } from './App'
+import { fake, me } from './fake'
 import { Mine, Systems } from './Mine'
 import { Account } from './ui'
 
 afterEach(() => {
   cleanup()
-  history.replaceState(null, '', '#today')
+  history.replaceState(null, '', '/#today')
+  sessionStorage.clear()
   vi.unstubAllGlobals()
 })
 
@@ -58,6 +60,28 @@ it('退出登录失败后可以重试，成功后通知应用', async () => {
   await screen.findByRole('button', { name: '退出登录' })
   expect(logout).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST' }))
   expect(signedOut).toHaveBeenCalledOnce()
+})
+
+it('主动退出成功才清空地址和待恢复的页面、命令行确认码', async () => {
+  const logout = vi.fn().mockRejectedValueOnce(new Error('网络中断'))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  const readUser = vi.fn(() => me)
+  fake({ 'GET /api/me': readUser, 'POST /auth/logout': logout }, '?org=test#projects')
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: /^我的，/ }))
+  sessionStorage.setItem('ospa.returnTo', '#projects')
+  sessionStorage.setItem('ospa.pendingCli', 'ABCD-EFGH')
+  fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+  await screen.findByText('网络中断')
+  expect(location.hash).toBe('#projects')
+  expect(sessionStorage.getItem('ospa.returnTo')).toBe('#projects')
+  expect(sessionStorage.getItem('ospa.pendingCli')).toBe('ABCD-EFGH')
+  fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+  await screen.findByRole('button', { name: '重新登录' })
+  expect(location.href).toBe(location.origin + '/')
+  expect(sessionStorage.getItem('ospa.returnTo')).toBeNull()
+  expect(sessionStorage.getItem('ospa.pendingCli')).toBeNull()
+  expect(readUser).toHaveBeenCalledOnce()
 })
 
 it('在新标签页打开设置时原来的我的面板保持打开', () => {

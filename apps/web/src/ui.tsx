@@ -264,34 +264,51 @@ function panelHistory(path: string, onBack: (stay: () => void) => void, opener: 
 }
 
 type ModalProps = { title: string, onClose: () => void, children: ReactNode, busy?: boolean, side?: boolean }
-export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }: ModalProps & {
+export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side, question }: ModalProps & {
   closeOnBackdrop?: boolean
+  question?: { action: string, cancel: string, text: ReactNode }
 }) {
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
-  const changed = useRef(false)
-  // StrictMode can run the layout effect again with a panel entry already on top.
+  const composing = useRef(false)
+  const [edited, setEdited] = useState(false)
+  const changed = edited || !!question
+  // A replacement dialog may mount before the previous panel's entry is released.
   const [page] = useState(() => {
     const { ospaPanel, ...rest } = history.state ?? {}
-    return side && ospaPanel ? rest : history.state
+    return ospaPanel ? rest : history.state
   })
   const mobile = useMobile()
   const back = side && mobile
-  const { ask, question } = useQuestion()
+  const { ask, question: confirmation } = useQuestion()
   function discard(proceed: () => void) {
-    ask('放弃修改', '继续编辑', '还没有保存，放弃后会丢失这次修改。', proceed)
+    if (question) ask(question.action, question.cancel, question.text, proceed)
+    else ask('放弃修改', '继续编辑', '还没有保存，放弃后会丢失这次修改。', proceed)
   }
   function close() {
     if (busy) return
-    if (changed.current) discard(onClose)
+    if (changed) discard(onClose)
     else onClose()
   }
-  function panelLink(event: React.MouseEvent<HTMLDialogElement>) {
-    const link = (event.target as Element).closest('a[href]')
-    if (side && link instanceof HTMLAnchorElement && (!link.target || link.target === '_self') && !link.hasAttribute('download') &&
+  function pageLink(event: MouseEvent | React.MouseEvent<HTMLDialogElement>) {
+    const link = event.target instanceof Element && event.target.closest('a[href]')
+    if (link instanceof HTMLAnchorElement && (!link.target || link.target === '_self') && !link.hasAttribute('download') &&
       !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
-      link.href !== location.href && link.href.split('#')[0] === location.href.split('#')[0]) return link
+      link.href !== location.href) return link
   }
+  const hasChanges = useEffectEvent(() => changed)
+  const confirmNavigation = useEffectEvent((proceed: () => void) => {
+    discard(() => {
+      if (question) {
+        // The navigation consumes this entry. Don't also go back on unmount.
+        history.replaceState(page, '')
+        flushSync(onClose)
+      } else {
+        flushSync(() => setEdited(false))
+      }
+      proceed()
+    })
+  })
   const browserBack = useEffectEvent((stay: () => void) => {
     const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
     if (top !== ref.current) {
@@ -299,14 +316,54 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
       top?.dispatchEvent(new Event('cancel', { cancelable: true }))
       return
     }
-    if (busy || changed.current) stay()
+    if (busy || changed) stay()
     close()
   })
+  // A one-time key also needs a same-page Back stop, even on a direct visit.
+  const guardBack = !!(side || question)
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    const path = location.href
+    const panel = guardBack && panelHistory(path, browserBack, document.activeElement)
+    function warn(event: Event) {
+      if (hasChanges()) event.preventDefault()
+    }
+    function follow(event: MouseEvent) {
+      if (!hasChanges()) return
+      const link = pageLink(event)
+      if (!link || dialog !== Array.from(document.querySelectorAll('dialog[open]')).at(-1)) return
+      // Ask before the link adds a history entry or its handler closes this dialog.
+      event.preventDefault()
+      event.stopPropagation()
+      confirmNavigation(() => {
+        if (panel && !side) location.replace(link.href)
+        else link.click()
+      })
+    }
+    function leaving(event: HashChangeEvent) {
+      if (!hasChanges()) return
+      event.stopImmediatePropagation()
+      // Back can skip the page under a panel. Leave the reached entry intact.
+      history.pushState(page, '', path)
+      if (panel) panel.push()
+      if (dialog !== Array.from(document.querySelectorAll('dialog[open]')).at(-1)) return
+      confirmNavigation(() => history.go(panel ? -2 : -1))
+    }
+    window.addEventListener('beforeunload', warn)
+    window.addEventListener('signed-out', warn, true)
+    window.addEventListener('click', follow, true)
+    window.addEventListener('hashchange', leaving, true)
+    return () => {
+      if (panel) panel.release()
+      window.removeEventListener('beforeunload', warn)
+      window.removeEventListener('signed-out', warn, true)
+      window.removeEventListener('click', follow, true)
+      window.removeEventListener('hashchange', leaving, true)
+    }
+  }, [guardBack, side])
   useLayoutEffect(() => {
     const dialog = ref.current!
     const previous = document.activeElement
-    const path = location.href
-    const panel = side && panelHistory(path, browserBack, previous)
     if (dialog.showModal) dialog.showModal()
     else dialog.open = true
     const controls = dialogControls(dialog)
@@ -316,27 +373,7 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     ))
     const initial = field || body[0] || controls[0]
     initial?.focus()
-    function warn(event: BeforeUnloadEvent) {
-      if (changed.current) event.preventDefault()
-    }
-    function leaving(event: HashChangeEvent) {
-      if (!changed.current) return
-      event.stopImmediatePropagation()
-      // Back can skip the page under a panel. Leave the reached entry intact.
-      history.pushState(page, '', path)
-      if (panel) panel.push()
-      if (dialog !== Array.from(document.querySelectorAll('dialog[open]')).at(-1)) return
-      discard(() => {
-        changed.current = false
-        history.go(panel ? -2 : -1)
-      })
-    }
-    window.addEventListener('beforeunload', warn)
-    window.addEventListener('hashchange', leaving, true)
     return () => {
-      if (panel) panel.release()
-      window.removeEventListener('beforeunload', warn)
-      window.removeEventListener('hashchange', leaving, true)
       if (dialog.close) dialog.close()
       else dialog.dispatchEvent(new Event('close'))
       if (previous instanceof HTMLElement && previous.isConnected &&
@@ -344,11 +381,19 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
     }
   }, [side])
   return createPortal(<dialog ref={ref} className={side ? 'side' : undefined} aria-labelledby={id} aria-modal="true"
-    onChange={() => { changed.current = true }}
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); close() }}
+    data-unsaved={changed ? '' : undefined}
+    onChange={() => setEdited(true)}
+    onCompositionStart={() => { composing.current = true }}
+    onCompositionEnd={() => { composing.current = false }}
+    onCancel={event => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!composing.current) close()
+    }}
     onKeyDown={event => {
       event.stopPropagation()
       if (event.key === 'Escape') {
+        if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
         event.preventDefault()
         close()
       }
@@ -362,24 +407,12 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
         next?.focus()
       }
     }}
-    onClickCapture={event => {
-      if (!changed.current) return
-      const link = panelLink(event)
-      if (!link) return
-      // Ask before the link can close the panel or replace its history entry.
-      event.preventDefault()
-      event.stopPropagation()
-      discard(() => {
-        changed.current = false
-        link.click()
-      })
-    }}
     onClick={event => {
-      if ((event.target as HTMLElement).closest('[data-dirty]')) changed.current = true
+      if ((event.target as HTMLElement).closest('[data-dirty]')) setEdited(true)
       event.stopPropagation()
       // A hash link uses the panel's entry for its destination, even if it also closes the panel.
-      const link = panelLink(event)
-      if (link) {
+      const link = side && pageLink(event)
+      if (link && link.href.split('#')[0] === location.href.split('#')[0]) {
         event.preventDefault()
         location.replace(link.href)
       }
@@ -394,11 +427,16 @@ export function Dialog({ title, onClose, children, busy, closeOnBackdrop, side }
       {!back && <button type="button" className="btn icon" aria-label="关闭" disabled={busy} onClick={close}><Icon name="close" /></button>}
     </header>
     {children}
-    {question}
+    {confirmation}
   </dialog>, document.body)
 }
 
-export async function writeWithRetry<R extends Write>(route: R, options: WriteOptions<R>, key?: string) {
+type UndoRoute = 'PATCH /api/tasks/:id' | 'PATCH /api/goals/:id' | 'PATCH /api/blocks/:id'
+
+export function writeWithRetry<R extends UndoRoute>(route: R, options: WriteOptions<R>, key: string, mode: 'undo'):
+  Promise<Omit<Endpoints[R]['response'], 'overlaps'>>
+export function writeWithRetry<R extends Write>(route: R, options: WriteOptions<R>, key?: string): Promise<Endpoints[R]['response']>
+export async function writeWithRetry<R extends Write>(route: R, options: WriteOptions<R>, key?: string, mode?: 'undo') {
   try {
     return await request(route, options, undefined, key)
   } catch (error) {
@@ -407,6 +445,11 @@ export async function writeWithRetry<R extends Write>(route: R, options: WriteOp
     const mine = options.body as Comparison['mine']
     if (typeof mine.version !== 'number' || current.version !== mine.version + 1 || changedFields(current, mine).length) {
       throw error
+    }
+    // 撤回已经生效，沿用恢复后的版本，避免再写一次。冲突记录不含安排的重叠列表。
+    if (mode === 'undo') {
+      if (!('params' in options) || current.id !== (options.params as { id: string }).id) throw error
+      return current
     }
     // 上一次已写入但响应丢失。只补写一次，让撤回仍使用最初的记录。
     return request(route, { ...options, body: { ...mine, version: current.version } }, undefined, crypto.randomUUID())

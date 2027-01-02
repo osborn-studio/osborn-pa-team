@@ -6,7 +6,7 @@ import { isDone, useLinked } from './done'
 import { Icon } from './icons'
 import { editable, SyncFailure, titleOf } from './Schedule'
 import { DueStatus } from './status'
-import { Load, Notify, Segments, Status, useMe, useMobile, useNow } from './ui'
+import { Load, Notify, Segments, Status, useMe, useMobile, useNow, writeWithRetry } from './ui'
 
 type Planned = Extract<Block, { busyOnly: false }>
 type Item = { task: Task, block?: Planned }
@@ -155,9 +155,9 @@ async function write(job: Job, key: string): Promise<Result> {
     }, undefined, key)
     if (!saved.canEdit || saved.assignee.id !== task.assignee.id) return job
     return { ...job, undo: async () => ({
-      task: await request('PATCH /api/tasks/:id', {
+      task: await writeWithRetry('PATCH /api/tasks/:id', {
         params, body: { status: task.status, version: saved.version },
-      }, undefined, back), block,
+      }, back, 'undo'), block,
     }) }
   }
   if (block) {
@@ -167,9 +167,9 @@ async function write(job: Job, key: string): Promise<Result> {
     }, undefined, key)
     if (!canUndo(saved, task)) return { ...job, saved }
     return { ...job, saved, undo: async () => ({
-      task, block: await request('PATCH /api/blocks/:id', {
+      task, block: await writeWithRetry('PATCH /api/blocks/:id', {
         params, body: { start: block.start, end: block.end, version: saved.version },
-      }, undefined, back),
+      }, back, 'undo'),
     }) }
   }
   const saved = await request('POST /api/blocks', { body: { taskId: task.id, ...answer } }, undefined, key)
@@ -182,18 +182,6 @@ async function write(job: Job, key: string): Promise<Result> {
 
 function canUndo(saved: BlockWrite, task: Task) {
   return editable(saved) && saved.owner.id === task.assignee.id && saved.task?.id === task.id
-}
-
-// 撤回已写入但响应丢失时，重试会得到冲突。沿用已恢复的记录和它的新版本。
-function restoredAfterConflict({ task, block, answer }: Job, error: unknown): Item | undefined {
-  const current = error instanceof RequestError && error.detail.code === 'conflict' && error.detail.current
-  if (!current) return
-  if (typeof answer === 'string') {
-    if ('assignee' in current && current.id === task.id && current.status === task.status) return { task: current, block }
-  } else if (block && 'busyOnly' in current && !current.busyOnly && current.id === block.id &&
-    Date.parse(current.start) === Date.parse(block.start) && Date.parse(current.end) === Date.parse(block.end)) {
-    return { task, block: current }
-  }
 }
 
 function handledByOthers(task: Task, before: Task) {
@@ -300,8 +288,6 @@ function useProcessing(initial: Item[]) {
             restored.set(id, await change.undo!())
           } catch (error) {
             if (signedOut(error)) break
-            const item = restoredAfterConflict(change, error)
-            if (item) restored.set(id, item)
           }
         }
         setItems(old => old.map(item => restored.get(item.task.id) ?? item))

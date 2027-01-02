@@ -555,7 +555,7 @@ it('日历拖动和写入期间暂停自动刷新，写入结束后恢复', asyn
 it.each(['拖动取消', '打开对话框'])('首次读取今日议程时%s，待排任务不会卡在正在读取', async how => {
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
-  const load = vi.fn(async () => {
+  const load = vi.fn(async (_: unknown, url: URL) => {
     await held
     return { date, blocks: [], focus: null, goals: [], dueTasks: [], reviews: [], freeSlots: [] }
   })
@@ -572,7 +572,7 @@ it.each(['拖动取消', '打开对话框'])('首次读取今日议程时%s，�
     fireEvent.keyDown(window, { key: 'Escape' })
   } else expect(screen.getByRole('dialog')).toBeTruthy()
   expect(screen.getByText(task.title)).toBeTruthy()
-  expect(load).toHaveBeenCalledOnce()
+  expect(load.mock.calls.map(([, url]) => url.search)).toEqual(how === '拖动取消' ? [''] : ['', '?date=' + date])
 })
 
 it('勾选后拖动另一段安排，读取结果等到取消拖动时才显示', async () => {
@@ -978,7 +978,7 @@ it('月视图点今天空白和选别的时间都从当前时间往后找', asyn
   fireEvent.click(draft.getByRole('button', { name: '关闭' }))
   fireEvent.click(screen.getByRole('button', { name: '排期 准备合同' }))
   fireEvent.click(screen.getByRole('button', { name: '选别的时间' }))
-  expect(screen.getByLabelText<HTMLInputElement>('开始时间').value).toBe(tuesday + 'T15:15')
+  expect(screen.getByRole('radio', { name: '今天 15:15–15:45', checked: true })).toBeTruthy()
 })
 
 it.each(['拖入', '点空白', '选别的时间'])('今天已放不下半小时，%s 都提示换一天，不打开表单或保存', async how => {

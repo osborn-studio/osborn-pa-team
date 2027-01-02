@@ -5,7 +5,7 @@ import { Conflict } from './Conflict'
 import { hours, planDay, range, shanghai, weekday } from './dates'
 import { makeSlot, overlap, sameSlot, type Source, type Target, type Work } from './drag'
 import { editable, link } from './Schedule'
-import { Dialog, Notify, Status } from './ui'
+import { Dialog, Notify, Status, writeWithRetry } from './ui'
 
 type Visible = Extract<Block, { busyOnly: false }>
 type Attempt = {
@@ -78,7 +78,7 @@ export function usePlacement(blocks: Block[], onPlaced: (block: Block) => void, 
       try {
         if (before) {
           const change = typeof before === 'string' ? { status: before } : makeSlot(Date.parse(before.start), minutes(before))
-          await request('PATCH /api/blocks/:id', { params, body: { ...change, version } }, undefined, key)
+          await writeWithRetry('PATCH /api/blocks/:id', { params, body: { ...change, version } }, key, 'undo')
         } else {
           await removeBlock(id, version, key)
         }

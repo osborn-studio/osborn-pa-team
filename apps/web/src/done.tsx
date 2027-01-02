@@ -12,7 +12,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { Block, Goal, Link, Task } from '@ospa/contract'
 import { message, refresh, request, RequestError } from './api'
-import { Notify, Status, useMe, useWrite } from './ui'
+import { Notify, Status, useMe, useWrite, writeWithRetry } from './ui'
 
 type Work = Task | Goal
 type Target = Work | Block
@@ -138,7 +138,7 @@ function useChange(onClose?: () => void, onSaved?: (item: Visible) => void) {
       else doing.current.delete(id)
       const key = crypto.randomUUID()
       notify(notice(saved, action, alsoDone), async () => {
-        await request(route, { params, body: { version: saved.version, status: before } }, undefined, key)
+        await writeWithRetry(route, { params, body: { version: saved.version, status: before } }, key, 'undo')
         refresh()
       })
     })

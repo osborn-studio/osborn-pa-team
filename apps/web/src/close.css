@@ -7,7 +7,9 @@
   text-decoration: none;
 }
 .close-back svg { width: 16px; height: 16px }
-.close-back:hover { text-decoration: underline }
+@media (hover: hover) {
+  .close-back:hover { text-decoration: underline }
+}
 .close-intro p { color: var(--os-ink-2); margin-top: var(--os-s1) }
 .close-fields > :is(.seg, .btn) { justify-self: start }
 .close-fields ul { list-style: none }

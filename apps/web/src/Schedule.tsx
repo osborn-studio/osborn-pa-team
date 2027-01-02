@@ -68,7 +68,6 @@ function scheduled(prefix: string, slot: FreeSlot, result: BlockWrite) {
 }
 
 type Save = ReturnType<typeof useWrite>['save']
-type QuickInput = { type: 'task' | 'block', title: string, slot: FreeSlot }
 type Failed = { name: string, slot: FreeSlot, reason: string, retry: () => Promise<boolean>, skip: () => void }
 
 // The first POST is complete even if the second request times out. Keep that exact
@@ -126,23 +125,6 @@ export function useTimedCreation(close?: () => void) {
     return schedule()
   }
   return { saveTask, busy, failed }
-}
-
-export function useCreateWithTime() {
-  const write = useWrite()
-  const notify = useContext(Notify)
-  const { saveTask, busy, failed } = useTimedCreation()
-  async function save({ type, title, slot }: QuickInput) {
-    if (busy || write.busy || failed) return false
-    if (type === 'task') return saveTask(write.save, { title, dueDate: dayOf(slot.start) }, slot)
-    let saved = false
-    await write.save('POST /api/blocks', { body: { title, start: slot.start, end: slot.end } }, undefined, answer => {
-      notify(scheduled('安排已建好，排在', slot, answer))
-      saved = true
-    })
-    return saved
-  }
-  return { save, busy: busy || write.busy, feedback: write.feedback, failed }
 }
 
 export function TimeRetry({ title, name, slot, original, busy, reason, retry, skip, cancelling }: {
@@ -335,9 +317,10 @@ function useMove() {
       const before = replaced && 'start' in replaced ? replaced : block
       const text = scheduled('已改到', slot, saved)
       if (Date.parse(before.end) - Date.parse(before.start) > 24 * hour) return notify(text + '，原时长超过 24 小时，不能撤回')
+      const key = crypto.randomUUID()
       notify(text, async () => {
-        await request('PATCH /api/blocks/:id', { params: { id: saved.id },
-          body: { version: saved.version, start: before.start, end: before.end } })
+        await writeWithRetry('PATCH /api/blocks/:id', { params: { id: saved.id },
+          body: { version: saved.version, start: before.start, end: before.end } }, key, 'undo')
         refresh()
       })
     })

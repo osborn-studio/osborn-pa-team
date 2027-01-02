@@ -1,18 +1,20 @@
 import { StrictMode } from 'react'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { refresh } from './api'
 import { today } from './dates'
-import { fake, list, me, now, self } from './fake'
+import { fake, list, me, now, other, self } from './fake'
 import { session } from './storage'
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.restoreAllMocks()
   localStorage.clear()
   sessionStorage.clear()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  await waitFor(() => expect(history.state?.ospaPanel).toBeUndefined())
 })
 
 function signedOut(search: string, hash = '') {
@@ -125,6 +127,97 @@ it('启动失败后能重新读取，账号刷新时保留当前页面', async (
   expect(location.hash).toBe('#more')
 })
 
+const expired = () => Response.json({ error: { code: 'unauthorized', message: '请登录' } }, { status: 401 })
+const loginPrompt = { name: '登录已过期' }
+
+async function editObjective() {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  await act(async () => { render(<App />) })
+  await click('新建 OKR')
+  const field = screen.getByLabelText('目标名称')
+  field.focus()
+  fireEvent.change(field, { target: { value: '写了一半的目标' } })
+  return field
+}
+
+it('列表读取遇到 401 时只提示一次，关闭可继续写，再次过期后可在新窗口登录并刷新列表', async () => {
+  const objectives = vi.fn(() => list())
+  let expiredSession = false
+  fake({ 'GET /api/objectives': (_, url) => {
+    if (expiredSession) return expired()
+    // The editor also reads possible parents, without the list's period filter.
+    return url.searchParams.has('period') ? objectives() : list()
+  } }, '?org=team#okr')
+  const field = await editObjective()
+  expiredSession = true
+  await act(async () => refresh())
+  const dialog = screen.getByRole('dialog', loginPrompt)
+  expect(within(dialog).getByText('你写的内容还在这一页。请在新窗口登录，再回到这里保存。')).toBeTruthy()
+  const link = within(dialog).getByRole<HTMLAnchorElement>('link', { name: '在新窗口登录' })
+  expect([link.getAttribute('href'), link.target, link.rel]).toEqual(['/auth/feishu/start?org=team', '_blank', 'noopener'])
+  await act(async () => refresh())
+  expect(screen.getByRole('dialog', loginPrompt)).toBe(dialog)
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+  expect(document.activeElement).toBe(field)
+  fireEvent.change(field, { target: { value: '补充后的目标' } })
+  await act(async () => refresh())
+  expect(screen.getByRole('dialog', loginPrompt)).not.toBe(dialog)
+  objectives.mockClear()
+  expiredSession = false
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(screen.queryByRole('dialog', loginPrompt)).toBeNull()
+  expect(screen.getByDisplayValue('补充后的目标')).toBe(field)
+  expect(objectives).toHaveBeenCalledOnce()
+  expect(screen.queryByText('没有读到OKR')).toBeNull()
+})
+
+it.each(['本人', '另一人'])('验身遇到 401 也保护草稿，页面再次可见时按身份恢复（%s）', async who => {
+  let account: typeof me | null = me
+  fake({ 'GET /api/me': () => account ?? expired() }, '#okr')
+  const field = await editObjective()
+  const visible = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  const signedOut = vi.fn()
+  window.addEventListener('signed-out', signedOut, { once: true })
+  account = null
+  await visible()
+  expect(signedOut).toHaveBeenCalledWith(expect.objectContaining({ cancelable: true, defaultPrevented: true }))
+  expect(screen.getByRole('dialog', loginPrompt)).toBeTruthy()
+  account = who === '本人' ? me : { ...me, ...other }
+  await visible()
+  expect(screen.queryByRole('dialog', loginPrompt)).toBeNull()
+  if (who === '本人') {
+    expect(screen.getByDisplayValue('写了一半的目标')).toBe(field)
+  } else {
+    expect(screen.getByRole('button', { name: new RegExp('我的，' + other.name) })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(field.isConnected).toBe(false)
+  }
+})
+
+it('登录过期后可以主动放弃修改回到登录页', async () => {
+  const read = vi.fn().mockReturnValue(list())
+  fake({ 'GET /api/objectives': read }, '#okr')
+  await editObjective()
+  read.mockImplementation(expired)
+  await act(async () => refresh())
+  await click('放弃修改并重新登录')
+  expect(screen.getByRole('button', { name: '重新登录' })).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByDisplayValue('写了一半的目标')).toBeNull()
+})
+
+it('未写入内容的表单不拦截登录过期', async () => {
+  const read = vi.fn().mockReturnValue(list())
+  fake({ 'GET /api/objectives': read }, '#okr')
+  render(<App />)
+  await click('新建 OKR')
+  expect(screen.getByLabelText('目标名称')).toBeTruthy()
+  read.mockImplementation(expired)
+  await act(async () => refresh())
+  expect(screen.getByRole('button', { name: '重新登录' })).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
 async function click(name: string | RegExp) {
   fireEvent.click(await screen.findByRole('button', { name }))
 }
@@ -162,8 +255,17 @@ it('登录请求刷新失败，重新读取期间不能用上一次的内容批�
   expect(screen.queryByRole('button', { name: '允许登录' })).toBeNull()
 })
 
+it('打开带页内地址的链接时清除旧的登录返回地址，保留当前页面', async () => {
+  session.write('ospa.returnTo', '#projects', 10)
+  fake({}, '#settings/cli')
+  render(<App />)
+  await screen.findByRole('heading', { name: '已登录的电脑' })
+  expect(location.hash).toBe('#settings/cli')
+  expect(session.read('ospa.returnTo')).toBeNull()
+})
+
 it('飞书日历授权后优先回到同步设置，能看到连接结果', async () => {
-  sessionStorage.setItem('ospa.calendar', 'pending')
+  session.write('ospa.calendar', JSON.stringify({ status: 'off', failing: false }), 10)
   session.write('ospa.returnTo', '#tasks', 10)
   fake({}, '')
   render(<App />)
@@ -172,6 +274,58 @@ it('飞书日历授权后优先回到同步设置，能看到连接结果', asyn
   expect(session.read('ospa.returnTo')).toBeNull()
   expect(screen.queryByRole('button', { name: '开始订阅' })).toBeNull()
   expect(sessionStorage.getItem('ospa.calendar')).toBeNull()
+})
+
+const connected = '飞书日历已连接，正在同步。'
+const disconnected = '日历未连接，请重新授权。'
+const stillFailing = '飞书日历还没有恢复同步，请重新授权。'
+it.each([
+  ['read', false, 'read', false, '飞书日历还是只读。要双向同步，请重新授权。'],
+  ['read', false, 'write', false, connected],
+  ['off', false, 'read', false, connected],
+  ['read', true, 'read', false, connected],
+  ['write', true, 'write', false, connected],
+  ['read', true, 'read', true, stillFailing],
+  ['write', true, 'write', true, stillFailing],
+  ['read', false, 'off', false, disconnected],
+  ['write', true, 'expired', true, disconnected],
+] as const)('日历授权返回时比对原状态 %s（失败 %s）与现状 %s（失败 %s）', async (before, failed, status, failing, text) => {
+  session.write('ospa.calendar', JSON.stringify({ status: before, failing: failed }), 10)
+  fake({}, '#settings/sync', { ...me, calendar: { status, failing, lastSyncAt: now } })
+  await act(async () => { render(<App />) })
+  expect(screen.getByRole('status').textContent).toBe(text)
+  expect(session.read('ospa.calendar')).toBeNull()
+})
+
+it.each([['failed', '登录失败'], ['cancelled', '你取消了授权']])('日历授权返回 %s 时优先显示地址中的结果', async (login, text) => {
+  session.write('ospa.calendar', JSON.stringify({ status: 'read', failing: false }), 10)
+  fake({}, '?login=' + login)
+  await act(async () => { render(<App />) })
+  expect(screen.getByRole('status').textContent).toBe(text)
+  expect(location.search + location.hash).toBe('#settings/sync')
+})
+
+it.each(['另一个页面', '已过十分钟', '旧标记', '损坏的标记'])('忽略并清除无关的日历授权记录（%s）', async reason => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const path = reason === '另一个页面' ? '#okr' : ''
+  const marker = reason === '旧标记' ? 'pending' : reason === '损坏的标记' ? '{' : JSON.stringify({ status: 'read', failing: false })
+  session.write('ospa.calendar', marker, 10)
+  if (reason === '已过十分钟') vi.setSystemTime(Date.now() + 600_000)
+  fake({}, path)
+  await act(async () => { render(<App />) })
+  expect(screen.getByRole('navigation', { name: '主导航' })).toBeTruthy()
+  expect(location.hash).toBe(path)
+  expect(screen.queryByText(connected)).toBeNull()
+  expect(sessionStorage.getItem('ospa.calendar')).toBeNull()
+})
+
+it('从其他页面重新登录前就移除日历标记，登录后仍能回到用户打开的地址', async () => {
+  session.write('ospa.calendar', JSON.stringify({ status: 'read', failing: false }), 10)
+  signedOut('?login=cancelled', '#tasks')
+  await act(async () => { render(<App />) })
+  await click('重新登录')
+  expect(session.read('ospa.calendar')).toBeNull()
+  expect(session.read('ospa.returnTo')).toBe('#tasks')
 })
 
 it('待批准的命令行登录优先于普通返回地址', async () => {
@@ -186,6 +340,21 @@ it('待批准的命令行登录优先于普通返回地址', async () => {
   expect(location.hash).toBe('')
   expect(session.read('ospa.returnTo')).toBeNull()
   expect(session.read('ospa.pendingCli')).toBeNull()
+  expect(location.search).toBe('?cli=ABCD-EFGH')
+  cleanup()
+  render(<App />)
+  await screen.findByRole('heading', { name: /工作电脑/ })
+  expect(screen.getByText('ABCD-EFGH')).toBeTruthy()
+})
+
+it('存储中的确认码不合法时不写入地址，也不请求批准信息', async () => {
+  session.write('ospa.pendingCli', 'BAD&org=other')
+  const fetcher = fake({}, '')
+  render(<App />)
+  await screen.findByRole('alert')
+  expect(location.search).toBe('')
+  expect(session.read('ospa.pendingCli')).toBeNull()
+  expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/api/me'])
 })
 
 it('读取命令行请求时登录过期，重新登录后仍能核对原请求', async () => {

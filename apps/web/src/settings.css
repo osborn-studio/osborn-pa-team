@@ -6,7 +6,9 @@
   text-decoration: none;
   font-size: var(--os-t-sm);
 }
-.set-back:hover { color: var(--os-ink); text-decoration: underline }
+@media (hover: hover) {
+  .set-back:hover { color: var(--os-ink); text-decoration: underline }
+}
 .set-head { align-items: flex-start; margin-bottom: var(--os-s5) }
 .set-head p, .set-approval h1 + p { margin-top: var(--os-s1) }
 .set-links { list-style: none }

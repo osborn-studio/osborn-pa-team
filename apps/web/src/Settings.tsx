@@ -220,10 +220,18 @@ function Members() {
   </>
 }
 
-function Device({ token }: { token: CliToken }) {
+function Device({ token, heading }: { token: CliToken, heading: React.RefObject<HTMLHeadingElement | null> }) {
+  const row = useRef<HTMLLIElement>(null)
   const { busy, save, feedback } = useWrite()
   const { ask, question } = useQuestion()
-  return <li className="li set-row">
+
+  function focusNext() {
+    const next = row.current?.nextElementSibling?.querySelector<HTMLButtonElement>('button:enabled')
+    const target = next ?? heading.current
+    target?.focus()
+  }
+
+  return <li ref={row} className="li set-row">
     <div className="bd">
       <div className="t">{token.name}</div>
       <div className="m"><LastUse at={token.lastUsedAt} /><Expiry at={token.expiresAt} days={14} /></div>
@@ -231,13 +239,14 @@ function Device({ token }: { token: CliToken }) {
     </div>
     <SaveButton className="btn" busy={busy} busyText="正在撤销" onClick={() =>
       ask('撤销登录', '先不撤销', '撤销后，「' + token.name + '」需要重新登录才能继续使用。', () =>
-        save('DELETE /api/cli/tokens/:id', { params: { id: token.id } }, '已撤销登录'))
+        save('DELETE /api/cli/tokens/:id', { params: { id: token.id } }, '已撤销登录', focusNext))
     }>撤销登录</SaveButton>
     {question}
   </li>
 }
 
 function CliSetup() {
+  const heading = useRef<HTMLHeadingElement>(null)
   const tokens = useLoad('GET /api/cli/tokens')
   const now = useNow()
   const items = tokens.error ? undefined : tokens.data?.items
@@ -251,9 +260,9 @@ function CliSetup() {
     </header>
     <div className="two set-two">
       <section className="panel">
-        <header className="sh"><h2>已登录的电脑</h2></header>
+        <header className="sh"><h2 ref={heading} tabIndex={-1}>已登录的电脑</h2></header>
         <Load state={tokens} what="已登录的电脑" />
-        {items && (items.length ? <ul>{items.map(token => <Device key={token.id} token={token} />)}</ul>
+        {items && (items.length ? <ul>{items.map(token => <Device key={token.id} token={token} heading={heading} />)}</ul>
           : <Empty>在电脑上运行安装和登录命令，登录后就会显示在这里。</Empty>)}
       </section>
       <Installation />
@@ -319,6 +328,14 @@ function CalendarSettings() {
   const [retrying, setRetrying] = useState(false)
   const [requested, setRequested] = useState<typeof calendar>()
 
+  useEffect(() => {
+    function restored(event: PageTransitionEvent) {
+      if (event.persisted) setConnecting(false)
+    }
+    window.addEventListener('pageshow', restored)
+    return () => window.removeEventListener('pageshow', restored)
+  }, [])
+
   // A successful POST only queues the sync. Check again until the timestamp changes.
   useEffect(() => {
     if (!active || (lastSyncAt && lastSyncAt !== requested?.lastSyncAt)) return
@@ -341,7 +358,7 @@ function CalendarSettings() {
       {(!writable || failing) && <SaveButton className={writable ? 'btn' : 'btn primary'} busy={connecting}
         busyText="正在连接" disabled={busy} onClick={() => {
           setConnecting(true)
-          session.write('ospa.calendar', 'pending')
+          session.write('ospa.calendar', JSON.stringify({ status, failing }), 10)
           location.assign('/auth/feishu/calendar')
         }}>{status === 'off' ? '连接飞书日历' : '重新授权'}</SaveButton>}
       {status !== 'off' && <button className="btn text" disabled={busy || connecting}
