@@ -101,6 +101,14 @@ export async function request<R extends Route>(route: R, options: Options<R>, si
   return result as Result<R>
 }
 
+export async function removeBlock(id: string, version: number, key: string) {
+  try {
+    await request('DELETE /api/blocks/:id', { params: { id }, query: { version } }, undefined, key)
+  } catch (e) {
+    if (!(e instanceof RequestError && e.detail.code === 'not_found')) throw e
+  }
+}
+
 export function refresh() {
   window.dispatchEvent(new Event('data-changed'))
 }

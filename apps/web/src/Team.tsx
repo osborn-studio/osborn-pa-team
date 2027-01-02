@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { Block, Task, TeamRow } from '@ospa/contract'
-import { refresh, request, useLoad } from './api'
+import { refresh, request, RequestError, useLoad } from './api'
 import { Calendar } from './Calendar'
 import { addDays, hours, monday, monthDay, period, range, shanghai, today, weekday } from './dates'
 import { isDone } from './done'
@@ -269,7 +269,6 @@ function TaskChoices({ tasks, selected, choose }: { tasks: Task[], selected?: Ta
     </ul>
     {!expanded && tasks.length > 5 && <button type="button" className="btn text"
       onClick={() => setExpanded(true)}>显示其余 {tasks.length - 5} 件</button>}
-    {!selected && <p role="alert">这件任务已不能改派，请重新选择。</p>}
   </section>
 }
 
@@ -297,27 +296,41 @@ function Share({ row, rows, close }: { row: TeamRow, rows: TeamRow[], close: () 
   const form = useRef<HTMLFormElement>(null)
   const { save, busy, feedback } = useWrite(close, form)
   const notify = useContext(Notify)
-  const [taskId, setTaskId] = useState<string>()
-  const [personId, setPersonId] = useState<string>()
+  const [taskId, setTaskId] = useState<string | null>()
+  const [person, setPerson] = useState<{ id?: string, name: string }>()
   const state = useLoad('GET /api/tasks', { query: { assignee: row.member.id } })
   const open = state.data && !state.error ? openTasks(state.data.items, row) : undefined
   const editable = open?.filter(t => t.canEdit) ?? []
-  const task = taskId ? editable.find(t => t.id === taskId) : editable[0]
+  const task = editable.find(t => t.id === taskId)
   const others = rows.filter(r => r.member.active && r.member.id !== row.member.id)
     .sort((a, b) => (a.busyMinutes || Infinity) - (b.busyMinutes || Infinity))
   const room = others.filter(r => r.busyMinutes < weekLimit)
   const full = !room[0]?.busyMinutes
   const choices = full ? others : room
-  const target = personId ? choices.find(r => r.member.id === personId) : full ? undefined : choices[0]
+  const target = choices.find(r => r.member.id === person?.id)
   const name = target ? nameOf(target, me.id) : ''
+  // 只在第一次展示时预选。失效后清除编号，候选恢复也要等本人重新选择。
+  if (taskId === undefined && editable[0]) {
+    setTaskId(editable[0].id)
+    if (!full) setPerson(choices[0]?.member)
+  }
+  if (open && taskId && !task) setTaskId(null)
+  if (person?.id && !target) setPerson({ name: person.name })
+
   function confirm() {
     if (busy || !task || !target) return
     const params = { id: task.id }
     const body = { version: task.version, assigneeId: target.member.id }
     void save('PATCH /api/tasks/:id', { params, body }, undefined, (answer, replaced) => {
       const assigneeId = replaced && 'assignee' in replaced ? replaced.assignee.id : task.assignee.id
+      const key = crypto.randomUUID()
       notify('「' + answer.title + '」已交给' + name, async () => {
-        await request('PATCH /api/tasks/:id', { params, body: { assigneeId, version: answer.version } })
+        try {
+          await request('PATCH /api/tasks/:id', { params, body: { assigneeId, version: answer.version } }, undefined, key)
+        } catch (e) {
+          const current = e instanceof RequestError && e.detail.code === 'conflict' && e.detail.current
+          if (!current || current.id !== task.id || !('assignee' in current) || current.assignee.id !== assigneeId) throw e
+        }
         refresh()
       })
     })
@@ -328,9 +341,12 @@ function Share({ row, rows, close }: { row: TeamRow, rows: TeamRow[], close: () 
         <p className="meta">{weekText(row)}</p>
         <Load state={state} what="可改派的任务" />
         {open && <>
+          {taskId === null && <p role="alert">这件任务已不能改派，请重新选择。</p>}
+          {person && !target && <p role="alert">{person.name}现在不能选了，请重新选择</p>}
           {editable.length ? <>
             <TaskChoices tasks={editable} selected={task} choose={setTaskId} />
-            <Recipients people={choices} full={full} selected={target?.member.id} choose={setPersonId} />
+            <Recipients people={choices} full={full} selected={target?.member.id}
+              choose={id => setPerson(choices.find(r => r.member.id === id)?.member)} />
             {task && target && <div>
               {/* useWrite 从表单的选项里读取冲突对照表中的人名。 */}
               <datalist><option value={target.member.id}>{name}</option></datalist>
@@ -353,7 +369,8 @@ function Share({ row, rows, close }: { row: TeamRow, rows: TeamRow[], close: () 
         {feedback}
         <div className="actions">
           <button type="button" className="btn" disabled={busy} onClick={close}>取消</button>
-          {task && target && <SaveButton type="submit" className="btn primary" busy={busy}>确认改派</SaveButton>}
+          {taskId !== undefined && <SaveButton type="submit" className="btn primary" busy={busy}
+            disabled={!task || !target}>确认改派</SaveButton>}
         </div>
       </footer>
     </form>

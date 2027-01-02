@@ -293,6 +293,58 @@ it('优先逾期可编辑任务和有记录的最空同事，带版本改派并�
   ])
 })
 
+it('返回后任务和同事顺序变化，仍按原先显示的任务和人改派，使用最新版本', async () => {
+  const tasks = [late]
+  const members = [over, available]
+  const writes = await share(tasks, members)
+  await screen.findByText(/只改「准备合同」/)
+  tasks[0] = { ...late, version: 4 }
+  tasks.push({ ...late, id: crypto.randomUUID(), title: '更早到期', dueDate: addDays(date, -3) })
+  members.push(row(self.name, 5))
+  fireEvent(document, new Event('visibilitychange'))
+  await screen.findByRole('radio', { name: /更早到期/ })
+  await screen.findByRole('radio', { name: /你，空余/ })
+  expect(screen.getByText(/只改「准备合同」/)).toBeTruthy()
+  expect(screen.getByRole('cell', { name: '许宁' })).toBeTruthy()
+  await click('确认改派')
+  expect(writes).toHaveBeenCalledWith({ version: 4, assigneeId: available.member.id })
+})
+
+it('返回后预选任务已不能改派，必须明确选择另一件才能确认', async () => {
+  const tasks = [late, { ...late, id: crypto.randomUUID(), title: '核对报价', dueDate: date }]
+  await share(tasks)
+  await screen.findByText(/只改「准备合同」/)
+  tasks.shift()
+  fireEvent(document, new Event('visibilitychange'))
+  await screen.findByText(/已不能改派/)
+  expect(screen.queryByText(/^只改/)).toBeNull()
+  const confirm = screen.getByRole('button', { name: '确认改派' })
+  expect(confirm.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByRole('radio', { name: /核对报价/, checked: false }))
+  expect(screen.getByText(/只改「核对报价」/)).toBeTruthy()
+  expect(confirm.hasAttribute('disabled')).toBe(false)
+})
+
+it('预选同事退出候选后，即使再出现也等明确选择再改派', async () => {
+  const members = [over, row(self.name, 12), available]
+  const writes = await share([late], members)
+  await screen.findByRole('cell', { name: '许宁' })
+  members.pop()
+  fireEvent(document, new Event('visibilitychange'))
+  await screen.findByText('许宁现在不能选了，请重新选择')
+  const confirm = screen.getByRole('button', { name: '确认改派' })
+  expect(confirm.hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByRole('table', { name: '改派前后' })).toBeNull()
+  members.push(available)
+  fireEvent(document, new Event('visibilitychange'))
+  await screen.findByRole('radio', { name: /许宁，空余/, checked: false })
+  expect(confirm.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByRole('radio', { name: /你，空余/, checked: false }))
+  expect(screen.queryByText(/现在不能选了/)).toBeNull()
+  await click('确认改派')
+  expect(writes).toHaveBeenCalledWith({ version: late.version, assigneeId: self.id })
+})
+
 it('按截止日期排序，显示其余任务，无人有空时可从所有其他人里选择', async () => {
   const upcoming = Array.from({ length: 5 }, (_, i) => ({
     ...late, id: crypto.randomUUID(), title: '检查 ' + i, dueDate: addDays(date, 5 - i),
@@ -387,6 +439,35 @@ it('改派冲突按姓名对照，保留我的后撤回到被覆盖的负责人'
     { version: 4, assigneeId: available.member.id },
     { version: 5, assigneeId: self.id },
   ])
+})
+
+it.each([
+  { assignee: other, result: '已撤回' },
+  { assignee: self, result: '没有撤回，版本已更新' },
+])('撤回改派的响应丢失，重试遇到冲突时按当前负责人判断是否成功（$result）', async ({ assignee, result }) => {
+  let current = late
+  fake({
+    'GET /api/team': () => ({ ...team, members: [over, row(self.name, 12)] }),
+    'GET /api/tasks': () => list(current),
+    ['PATCH /api/tasks/' + late.id]: body => {
+      const { version, assigneeId } = body as { version: number, assigneeId: string }
+      if (version !== current.version) {
+        return Response.json({ error: { code: 'conflict', message: '版本已更新', current } }, { status: 409 })
+      }
+      current = { ...current, version: version + 1, assignee: assigneeId === other.id ? other : self }
+      if (assigneeId === other.id) throw new Error('answer lost')
+      return current
+    },
+  }, '#team')
+  render(<App />)
+  await click('分担任务')
+  await click('确认改派')
+  await click('撤回')
+  await screen.findByText(/没有撤回，网络连接失败/)
+  expect(current.assignee.id).toBe(other.id)
+  if (assignee !== other) current = { ...current, assignee, version: current.version + 1 }
+  await click('重试')
+  await screen.findByText(result)
 })
 
 it('刷新失败不会继续用旧忙闲改派，可以重新读取', async () => {

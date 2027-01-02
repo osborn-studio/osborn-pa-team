@@ -318,6 +318,50 @@ it('重新进入时，已有以后安排的任务和今天未完成的目标只�
   expect(screen.getByText('今天到期')).toBeTruthy()
 })
 
+it('每天优先放下完整的 2 小时，保留较早的半小时供手选，确认按原时长移动', async () => {
+  const moving = { ...block(first), ...slot(date, '16:00', '18:00') }
+  const path = 'PATCH /api/blocks/' + moving.id
+  const fetcher = open({ blocks: [moving], dueTasks: [first] }, {
+    [path]: body => ({ ...moving, ...UpdateBlock.parse(body), version: 8, overlaps: [] }),
+  }, day => [slot(day, '09:00', '09:30'), slot(day, '14:00', '18:00')])
+  await screen.findByRole('combobox')
+  expect(chosen(first)).toBe('明天 14:00–16:00')
+  expect(Array.from(answer(first).options, o => o.textContent).slice(0, 4)).toEqual([
+    '明天 14:00–16:00', '明天 9:00–9:30（缩为 30 分钟）',
+    '1 月 11 日，周一 14:00–16:00', '1 月 11 日，周一 9:00–9:30（缩为 30 分钟）',
+  ])
+  expect(screen.queryByText(/原来/)).toBeNull()
+  await click('排好这 1 件并结束今天')
+  await screen.findByRole('heading', { name: '今天结束了，1 件排到后面' })
+  expect(writes(fetcher)).toEqual([[path, { version: 7, ...span(friday, '14:00', '16:00') }]])
+})
+
+it('明天只能排半小时，在行内说明原时长，改选其他天的短空档按所选时间提交', async () => {
+  const moving = { ...block(first), ...slot(date, '16:00', '18:00') }
+  const path = 'PATCH /api/blocks/' + moving.id
+  const fetcher = open({ blocks: [moving], dueTasks: [first] }, {
+    [path]: body => ({ ...moving, ...UpdateBlock.parse(body), version: 8, overlaps: [] }),
+  }, day => [slot(day, '09:00', '09:30'), slot(day, '14:00', '15:00')])
+  await screen.findByRole('combobox')
+  expect(chosen(first)).toBe('明天 9:00–9:30（缩为 30 分钟）')
+  expect(screen.getByText('原来 2 小时，明天只放得下 30 分钟')).toBeTruthy()
+  choose(first, '1 月 11 日，周一 14:00–14:30（缩为 30 分钟）')
+  expect(screen.getByText('原来 2 小时，1 月 11 日，周一只放得下 30 分钟')).toBeTruthy()
+  await click('排好这 1 件并结束今天')
+  await screen.findByRole('heading', { name: '今天结束了，1 件排到后面' })
+  expect(writes(fetcher)).toEqual([[path, { version: 7, ...span(monday, '14:00', '14:30') }]])
+})
+
+it.each([
+  ['15', '明天 9:15–9:30'], ['30', '明天 14:00–14:30'],
+])('原来只有 %s 分钟的安排保持时长，不提示缩短', async (minutes, expected) => {
+  const moving = { ...block(first), ...slot(date, '16:00', '16:' + minutes) }
+  open({ blocks: [moving], dueTasks: [first] }, {}, day => [slot(day, '09:05', '09:35'), slot(day, '14:00', '18:00')])
+  await screen.findByRole('combobox')
+  expect(chosen(first)).toBe(expected)
+  expect(screen.queryByText(/原来|缩为/)).toBeNull()
+})
+
 it('未来的安排优先移动，原时长放不下才缩为半小时，提示重叠', async () => {
   const moving = block(first)
   const fetcher = open({ blocks: [moving], dueTasks: [first] }, {
@@ -327,10 +371,11 @@ it('未来的安排优先移动，原时长放不下才缩为半小时，提示�
     }),
   }, date => [slot(date, '11:00', '11:45')])
   await screen.findByText('今天 16:00 排的时间会改到明天')
-  expect(chosen(first)).toBe('明天 11:00–11:30')
-  choose(first, '1 月 11 日，周一 11:00–11:30')
+  expect(chosen(first)).toBe('明天 11:00–11:30（缩为 30 分钟）')
+  expect(screen.getByText('原来 1 小时，明天只放得下 30 分钟')).toBeTruthy()
+  choose(first, '1 月 11 日，周一 11:00–11:30（缩为 30 分钟）')
   expect(screen.getByText('今天 16:00 排的时间会改到 1 月 11 日，周一')).toBeTruthy()
-  choose(first, '明天 11:00–11:30')
+  choose(first, '明天 11:00–11:30（缩为 30 分钟）')
   await click('排好这 1 件并结束今天')
   await screen.findByRole('heading', { name: '今天结束了，1 件排到后面' })
   expect(document.body.textContent).toContain('和「发送合同」时间重叠')
@@ -467,9 +512,10 @@ it('登录过期立即中止，不继续写下一件', async () => {
 })
 
 const taskPath = 'PATCH /api/tasks/' + first.id
-const conflict = () => Response.json({
-  error: { code: 'conflict', message: '版本已变化', current: { ...first, version: 6 } },
+const stale = (current: Task | Block) => Response.json({
+  error: { code: 'conflict', message: '版本已变化', current },
 }, { status: 409 })
+const conflict = () => stale({ ...first, version: 6 })
 
 it.each([
   { ...first, status: 'done' }, { ...first, status: 'cancelled' }, { ...first, assignee: other },
@@ -501,6 +547,79 @@ it('仍是自己的未完成任务，确认仍然处理才使用重读的版本'
   expect(writes(fetcher)).toEqual([
     [taskPath, { status: 'cancelled', version: 3 }], [taskPath, { status: 'cancelled', version: 8 }],
   ])
+})
+
+it('撤回新建安排的响应丢失，重试删除返回 not_found 后清除排期回执', async () => {
+  const id = crypto.randomUUID()
+  let removed = false
+  const fetcher = open({ dueTasks: [first] }, {
+    'POST /api/blocks': body => ({ ...created(body), id }),
+    ['DELETE /api/blocks/' + id]: () => {
+      if (!removed) { removed = true; throw new Error('响应丢失') }
+      return Response.json({ error: { code: 'not_found', message: '没有找到这条记录。' } }, { status: 404 })
+    },
+  })
+  await click('排好这 1 件并结束今天')
+  await screen.findByText(/「核对报价」排在明天/)
+  await click('撤回')
+  await screen.findByText(/没有撤回.*核对报价/)
+  await click('重试')
+  await screen.findByText('已撤回')
+  expect(screen.queryByText(/排在明天|件排到后面/)).toBeNull()
+  expect(pageTitle()).toBe('还有 1 件没做完')
+  const remove = ['DELETE /api/blocks/' + id + '?version=11', undefined]
+  expect(writes(fetcher).slice(1)).toEqual([remove, remove])
+})
+
+it('撤回状态和移动的响应丢失，重试发现状态和起止时间都已恢复，继续用冲突记录的新版本', async () => {
+  let task = first
+  let moving = block(second)
+  const path = 'PATCH /api/blocks/' + moving.id
+  const fetcher = open({ dueTasks: [first, second], blocks: [moving] }, {
+    [taskPath]: body => {
+      const update = UpdateTask.parse(body)
+      if (update.version !== task.version) return stale(task)
+      task = { ...task, ...update, version: update.version + 1 }
+      if (task.status === first.status) throw new Error('响应丢失')
+      return task
+    },
+    [path]: body => {
+      const { start, end, version } = UpdateBlock.parse(body)
+      if (version !== moving.version) return stale(moving)
+      moving = { ...moving, start: new Date(start!).toISOString(), end: new Date(end!).toISOString(), version: version + 1 }
+      if (version === 8) throw new Error('响应丢失')
+      return { ...moving, overlaps: [] }
+    },
+  })
+  await screen.findByRole('button', { name: '排好这 2 件并结束今天' })
+  choose(first, '今天做完了')
+  await click('处理这 2 件并结束今天')
+  await click('撤回')
+  await screen.findByText(/没有撤回.*核对报价.*发送合同/)
+  await click('重试')
+  await screen.findByText('已撤回')
+  await click('处理这 2 件并结束今天')
+  await screen.findByText(/「发送合同」排在明天/)
+  expect(writes(fetcher).slice(-2)).toEqual([
+    [taskPath, { version: 5, status: 'done' }], [path, { version: 9, ...span(friday, '09:00', '10:00') }],
+  ])
+})
+
+it('撤回冲突中的任务状态或结束时间不符，仍提示没有撤回', async () => {
+  const moving = block(second)
+  open({ dueTasks: [first, second], blocks: [moving] }, {
+    [taskPath]: body => UpdateTask.parse(body).version === 3 ? { ...first, version: 4, status: 'done' }
+      : stale({ ...first, version: 5, status: 'todo' }),
+    ['PATCH /api/blocks/' + moving.id]: body => UpdateBlock.parse(body).version === 7
+      ? { ...moving, ...UpdateBlock.parse(body), version: 8, overlaps: [] }
+      : stale({ ...moving, version: 9, end: at(date, '17:15') }),
+  })
+  await screen.findByRole('button', { name: '排好这 2 件并结束今天' })
+  choose(first, '今天做完了')
+  await click('处理这 2 件并结束今天')
+  await click('撤回')
+  await screen.findByText(/没有撤回.*核对报价.*发送合同/)
+  expect(screen.getByRole('button', { name: '重试' })).toBeTruthy()
 })
 
 it.each([false, true])('按返回版本反向撤回，失败时指明未撤回的任务，只重试剩余项（中途失败 %s）', async fail => {
@@ -713,4 +832,13 @@ it('前一件让出下午的时间后，下一件仍从选中的下午空档开�
   choose(second, '明天 14:45–15:15')
   choose(first, '今天做完了')
   expect(chosen(second)).toBe('明天 14:15–14:45')
+})
+
+it.each(['明天', '1 月 11 日，周一'])('前一件占满手选空档后，下一件仍在所选的%s重新分配', async label => {
+  open({ dueTasks: [first, second] }, {}, day => [slot(day, '09:00', '09:30'), slot(day, '14:00', '16:00')])
+  await screen.findByRole('button', { name: '排好这 2 件并结束今天' })
+  choose(first, '先不排')
+  choose(second, label + ' 9:00–9:30')
+  choose(first, label + ' 9:00–9:30')
+  expect(chosen(second)).toBe(label + ' 14:00–14:30')
 })

@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { Block, BlockWrite, FreeSlot, Goal, Task, Today } from '@ospa/contract'
-import { message, refresh, request, RequestError } from './api'
-import { addDays, dayName, range, shanghai, time, today } from './dates'
+import { message, refresh, removeBlock, request, RequestError } from './api'
+import { addDays, dayName, duration, range, shanghai, time, today } from './dates'
 import { isDone, useLinked } from './done'
 import { Icon } from './icons'
 import { editable, SyncFailure, titleOf } from './Schedule'
@@ -11,7 +11,7 @@ import { Load, Notify, Segments, Status, useMe, useMobile, useNow } from './ui'
 type Planned = Extract<Block, { busyOnly: false }>
 type Item = { task: Task, block?: Planned }
 type Answer = 'done' | 'cancelled' | 'skip' | FreeSlot
-type Choice = { value: string, label: string, answer: Answer }
+type Choice = { value: string, label: string, answer: Answer, note?: string }
 type Job = Item & { answer: Answer }
 type Result = Job & {
   saved?: BlockWrite
@@ -23,6 +23,7 @@ type Result = Job & {
 }
 const modes = ['一次处理全部', '逐件处理'] as const
 const quarter = 15 * 60_000
+const halfHour = 2 * quarter
 const roundUp = (instant: number) => Math.ceil(instant / quarter) * quarter
 
 function workdays(date: string) {
@@ -73,7 +74,7 @@ function inlineDate(label: string) {
   return /^\d/.test(label) ? ' ' + label : label
 }
 
-type Stretch = { key: string, start: number, end: number }
+type Stretch = { key: string, date: string, start: number, end: number }
 
 // 已选的时间从空档里扣掉。逐件处理时已经写入和等待重试的时段也要保留。
 function reserve(free: Stretch[], slot: FreeSlot) {
@@ -89,28 +90,39 @@ function reserve(free: Stretch[], slot: FreeSlot) {
   })
 }
 
+function dayChoices(date: string, free: Stretch[], length: number) {
+  const full: Choice[] = [], short: Choice[] = []
+  for (const gap of free) {
+    if (gap.date !== date) continue
+    const start = roundUp(gap.start)
+    const room = gap.end - start
+    if (room < Math.min(length, halfHour)) continue
+    const size = room >= length ? length : halfHour
+    const answer = { start: new Date(start).toISOString(), end: new Date(start + size).toISOString() }
+    const label = when(answer)
+    if (size === length) full.push({ value: gap.key, label, answer })
+    else short.push({ value: gap.key, label: label + '（缩为 ' + duration(size / 60_000) + '）', answer })
+  }
+  if (!full.length && short.length) {
+    const note = '原来 ' + duration(length / 60_000) + '，' + dayName(date) + '只放得下 ' + duration(halfHour / 60_000)
+    for (const choice of short) choice.note = note
+  }
+  return full.concat(short)
+}
+
 function plan(items: Item[], days: string[], slots: FreeSlot[], picks: Record<string, string>,
   results: Result[], now: number) {
-  let free = slots.map(s => ({ key: s.start, start: Date.parse(s.start), end: Date.parse(s.end) }))
+  let free = slots.map(s => ({ key: s.start, date: dayOf(s.start), start: Date.parse(s.start), end: Date.parse(s.end) }))
     .sort((a, b) => a.start - b.start)
   for (const result of results) {
     if (typeof result.answer === 'object' && !result.handled && !result.undone) free = reserve(free, result.answer)
   }
   return items.map(({ task, block }) => {
     if (block && Date.parse(block.start) <= now) block = undefined
-    const length = block ? Date.parse(block.end) - Date.parse(block.start) : 2 * quarter
-    const options: Choice[] = []
-    for (const gap of free) {
-      const start = roundUp(gap.start)
-      const duration = start + length <= gap.end ? length : 2 * quarter
-      if (start + duration > gap.end) continue
-      const date = dayOf(gap.key)
-      const value = date === days[0] ? gap.key : date
-      if (options.some(option => option.value === value)) continue
-      const answer = { start: new Date(start).toISOString(), end: new Date(start + duration).toISOString() }
-      options.push({ value, label: when(answer), answer })
-    }
-    const first = options.find(o => typeof o.answer === 'object' && dayOf(o.answer.start) === days[0])
+    const length = block ? Date.parse(block.end) - Date.parse(block.start) : halfHour
+    const byDay = days.map(date => dayChoices(date, free, length))
+    const first = byDay[0]?.[0]
+    const options = byDay.flat()
     if (task.canEdit) options.push(
       { value: 'done', label: '今天做完了', answer: 'done' },
       { value: 'cancelled', label: '放弃', answer: 'cancelled' },
@@ -118,7 +130,9 @@ function plan(items: Item[], days: string[], slots: FreeSlot[], picks: Record<st
     const skip: Choice = { value: 'skip', label: '先不排', answer: 'skip' }
     options.push(skip)
     const pick = picks[task.id]
-    const chosen = options.find(o => o.value === pick) ?? (pick && days.slice(1).includes(pick) ? skip : first ?? skip)
+    // 空档用完时只在原来选的那天重新分配。
+    const dayIndex = pick && Number.isFinite(Date.parse(pick)) ? days.indexOf(dayOf(pick)) : 0
+    const chosen = options.find(o => o.value === pick) ?? byDay[dayIndex]?.[0] ?? skip
     if (typeof chosen.answer === 'object') free = reserve(free, chosen.answer)
     return { task, block, options, chosen, first }
   })
@@ -161,15 +175,25 @@ async function write(job: Job, key: string): Promise<Result> {
   const saved = await request('POST /api/blocks', { body: { taskId: task.id, ...answer } }, undefined, key)
   if (!canUndo(saved, task)) return { ...job, saved }
   return { ...job, saved, undo: async () => {
-    await request('DELETE /api/blocks/:id', {
-      params: { id: saved.id }, query: { version: saved.version },
-    }, undefined, back)
+    await removeBlock(saved.id, saved.version, back)
     return { task }
   } }
 }
 
 function canUndo(saved: BlockWrite, task: Task) {
   return editable(saved) && saved.owner.id === task.assignee.id && saved.task?.id === task.id
+}
+
+// 撤回已写入但响应丢失时，重试会得到冲突。沿用已恢复的记录和它的新版本。
+function restoredAfterConflict({ task, block, answer }: Job, error: unknown): Item | undefined {
+  const current = error instanceof RequestError && error.detail.code === 'conflict' && error.detail.current
+  if (!current) return
+  if (typeof answer === 'string') {
+    if ('assignee' in current && current.id === task.id && current.status === task.status) return { task: current, block }
+  } else if (block && 'busyOnly' in current && !current.busyOnly && current.id === block.id &&
+    Date.parse(current.start) === Date.parse(block.start) && Date.parse(current.end) === Date.parse(block.end)) {
+    return { task, block: current }
+  }
 }
 
 function handledByOthers(task: Task, before: Task) {
@@ -276,6 +300,8 @@ function useProcessing(initial: Item[]) {
             restored.set(id, await change.undo!())
           } catch (error) {
             if (signedOut(error)) break
+            const item = restoredAfterConflict(change, error)
+            if (item) restored.set(id, item)
           }
         }
         setItems(old => old.map(item => restored.get(item.task.id) ?? item))
@@ -308,6 +334,7 @@ function Details({ task, block, chosen }: Row) {
     {task.creator.id !== me.id && <span>{task.creator.name}指派给你</span>}
     {block && typeof chosen.answer === 'object' &&
       <span>今天 {clock(time(block.start))} 排的时间会改到{inlineDate(dayName(dayOf(chosen.answer.start)))}</span>}
+    {chosen.note && <span>{chosen.note}</span>}
   </div>
 }
 
@@ -344,7 +371,8 @@ function Bulk({ rows, change, noRoom }: {
         {!row.first && noRoom && <Status kind="note">{noRoom}</Status>}
       </div>
       <select aria-label={'「' + row.task.title + '」怎么处理'} value={row.chosen.value}
-        className={mobile && typeof row.chosen.answer === 'object' && !row.chosen.label.startsWith('明天') ? 'close-long' : undefined}
+        className={mobile && typeof row.chosen.answer === 'object' &&
+          (!row.chosen.label.startsWith('明天') || row.chosen.label.includes('缩为')) ? 'close-long' : undefined}
         onChange={e => change(row.task.id, e.target.value)}>
         {row.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
